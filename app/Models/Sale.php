@@ -105,6 +105,14 @@ class Sale extends Model implements HasMedia, Auditable
     }
 
     /**
+     * Solicitudes de cancelación de facturas timbradas de la orden.
+     */
+    public function cancellationRequests(): HasMany
+    {
+        return $this->hasMany(InvoiceCancellationRequest::class);
+    }
+
+    /**
      * Sincroniza los documentos de facturación con los folios capturados en la
      * orden. Solo crea los documentos faltantes: eliminar un folio es una acción
      * explícita (`deleteInvoiceDocument`) para no borrar datos por error.
@@ -172,13 +180,25 @@ class Sale extends Model implements HasMedia, Auditable
     {
         $field = $type === SaleInvoiceDocument::TYPE_PRE_INVOICE ? 'pre_invoice_folio' : 'stamped_invoice_folio';
 
+        // Las facturas canceladas se conservan en el historial, pero ya no forman
+        // parte de los folios vigentes de la orden.
         $folios = $this->invoiceDocuments()
             ->where('type', $type)
+            ->where(function ($query) {
+                $query->whereNull('status')
+                    ->orWhere('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+            })
             ->orderBy('id')
             ->pluck('folio')
             ->implode(', ');
 
-        $hasInvoices = $this->invoiceDocuments()->where('type', SaleInvoiceDocument::TYPE_INVOICE)->exists();
+        $hasInvoices = $this->invoiceDocuments()
+            ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+            ->where(function ($query) {
+                $query->whereNull('status')
+                    ->orWhere('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+            })
+            ->exists();
         $hasPreInvoices = $this->invoiceDocuments()->where('type', SaleInvoiceDocument::TYPE_PRE_INVOICE)->exists();
 
         $billingStatus = $hasInvoices

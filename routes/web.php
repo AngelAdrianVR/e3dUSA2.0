@@ -291,6 +291,7 @@ Route::post('sales/{sale}/clone', [SaleController::class, 'clone'])->middleware(
 Route::post('sales/{sale}/oce-media', [SaleController::class, 'uploadOceMedia'])->middleware('auth')->name('sales.oce-media');
 Route::post('sales/{sale}/invoice-media', [SaleController::class, 'uploadInvoiceMedia'])->middleware('auth')->name('sales.invoice-media');
 Route::post('sales/{sale}/invoice-documents/{document}/review', [SaleController::class, 'reviewInvoiceDocument'])->middleware('auth')->name('sales.invoice-document-review');
+Route::post('sales/{sale}/invoice-cancellation-requests', [SaleController::class, 'storeInvoiceCancellationRequest'])->middleware('auth')->name('sales.invoice-cancellation-requests.store');
 Route::delete('sales/{sale}/invoice-media/{media}', [SaleController::class, 'destroyInvoiceMedia'])->middleware('auth')->name('sales.invoice-media.destroy');
 Route::get('sales/{sale}/invoice-files/{media}/download', [SaleController::class, 'downloadInvoiceFile'])->middleware('auth')->name('sales.invoice-files.download-file');
 Route::put('sales/authorize/{sale}', [SaleController::class, 'authorizeSale'])->middleware('auth')->name('sales.authorize');
@@ -346,6 +347,9 @@ Route::post('/billing/{sale}/invoice-documents', [BillingDashboardController::cl
 Route::delete('/billing/{sale}/invoice-documents/{document}', [BillingDashboardController::class, 'destroyInvoiceDocument'])
     ->middleware(['auth'])
     ->name('billing.invoice-documents.destroy');
+Route::post('/billing/{sale}/invoice-cancellation-requests/{cancellationRequest}/complete', [BillingDashboardController::class, 'completeCancellationRequest'])
+    ->middleware(['auth'])
+    ->name('billing.invoice-cancellation-requests.complete');
 Route::get('/billing/report', [BillingDashboardController::class, 'report'])->name('billing.report');
 Route::get('/billing/invoice-template', [BillingDashboardController::class, 'invoiceTemplate'])
     ->middleware(['auth'])

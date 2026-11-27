@@ -77,7 +77,7 @@
                 </div>
 
                 <!-- SECCIÓN: SOLICITUDES DE FACTURACIÓN -->
-                <div class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6 border border-gray-100 dark:border-gray-800 uppercase">
+                <div v-if="billingRequests.length || cancellationRequests.length" class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6 border border-gray-100 dark:border-gray-800 uppercase">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                         <h3 class="text-xl font-bold text-gray-700 dark:text-gray-300">
                             <i class="fa-solid fa-triangle-exclamation text-amber-500 mr-2"></i>
@@ -104,9 +104,12 @@
                             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                                 <tr v-for="request in billingRequests" :key="request.id"
                                     @click="openDetailsModal(request.sale)"
-                                    class="hover:bg-amber-50/60 cursor-pointer dark:hover:bg-slate-800/50 transition-colors">
+                                    :class="request.request_type === 'cancellation'
+                                        ? 'bg-red-50/80 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/30 cursor-pointer transition-colors'
+                                        : 'hover:bg-amber-50/60 cursor-pointer dark:hover:bg-slate-800/50 transition-colors'">
                                     <td class="px-2 py-3 font-semibold text-indigo-600 dark:text-indigo-400">
                                         {{ request.sale?.type === 'muestra' ? 'OM-' : 'OV-' }}{{ request.sale?.id }}
+                                        <i v-if="request.request_type === 'cancellation'" class="fa-solid fa-file-circle-xmark text-red-500 ml-1"></i>
                                     </td>
                                     <td class="px-2 py-3 font-mono text-gray-700 dark:text-gray-300">
                                         {{ request.folio }}
@@ -118,7 +121,7 @@
                                         <el-tag size="small" :type="getGeneralStatusType(request.sale?.status)" effect="plain">{{ request.sale?.status }}</el-tag>
                                     </td>
                                     <td class="px-2 py-3 text-center">
-                                        <el-tag size="small" :type="getPreInvoiceStatusType(request.status)">
+                                        <el-tag size="small" :type="request.request_type === 'cancellation' ? 'danger' : getPreInvoiceStatusType(request.status)">
                                             {{ request.status }}
                                         </el-tag>
                                     </td>
@@ -138,7 +141,7 @@
 
                     <div v-else class="text-center py-8 text-gray-400">
                         <i class="fa-regular fa-circle-check text-3xl mb-2"></i>
-                        <p class="text-xs">No hay pre-facturas con solicitudes pendientes.</p>
+                        <p class="text-xs">No hay pre-facturas ni cancelaciones con solicitudes pendientes.</p>
                     </div>
                 </div>
 

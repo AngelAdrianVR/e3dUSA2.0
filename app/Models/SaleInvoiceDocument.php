@@ -20,6 +20,7 @@ class SaleInvoiceDocument extends Model
     public const STATUS_REJECTED = 'Rechazada';
     public const STATUS_CHANGES_REQUESTED = 'Cambios solicitados';
     public const STATUS_STAMPING_REQUESTED = 'Timbrado solicitado';
+    public const STATUS_CANCELLED = 'Cancelada';
 
     protected $fillable = [
         'sale_id',
@@ -65,5 +66,10 @@ class SaleInvoiceDocument extends Model
     public function isPreInvoice(): bool
     {
         return $this->type === self::TYPE_PRE_INVOICE;
+    }
+
+    public function isCancelled(): bool
+    {
+        return $this->status === self::STATUS_CANCELLED;
     }
 }

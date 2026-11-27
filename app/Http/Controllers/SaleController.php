@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Branch;
 use App\Models\BranchPriceHistory;
+use App\Models\InvoiceCancellationRequest;
 use App\Models\NewProductProposal;
 use App\Models\Product;
 use App\Models\Quote;
@@ -631,6 +632,7 @@ class SaleController extends Controller
             'branch.parent:id,name,rfc,business_name',
             'media',
             'invoiceDocuments',
+            'cancellationRequests.media',
             'user:id,name',
             'productions.tasks', 
             'saleProducts.product.media',
@@ -1445,6 +1447,96 @@ class SaleController extends Controller
         Log::info("Revisión de pre-factura {$documentFolio} ({$action}) registrada en la órden #{$sale->id} por el usuario {$user->id}");
 
         return back()->with('success', $successMessage);
+    }
+
+    /**
+     * Registra la solicitud de cancelación de una factura timbrada. La captura
+     * el vendedor dueño de la orden con el motivo, la factura que la sustituye
+     * y la evidencia de que el cliente lo solicitó.
+     */
+    public function storeInvoiceCancellationRequest(Request $request, Sale $sale)
+    {
+        $user = Auth::user();
+
+        $canRequest = (int) $sale->user_id === (int) $user->id
+            || $user->hasAnyPermission(['Editar ordenes de venta', 'Ver todas las ventas']);
+
+        abort_unless(
+            $canRequest,
+            403,
+            'Solo el vendedor de la orden puede solicitar la cancelación de la factura.'
+        );
+
+        $validated = $request->validate([
+            'document_id' => ['required', 'integer'],
+            'cte' => ['required', 'string', 'max:255'],
+            'replacement_folio' => ['required', 'string', 'max:255'],
+            'reason_code' => ['required', Rule::in(array_keys(InvoiceCancellationRequest::REASONS))],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'evidence' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ], [
+            'document_id.required' => 'Selecciona la factura que deseas cancelar.',
+            'cte.required' => 'Escribe el CTE.',
+            'replacement_folio.required' => 'Indica el folio de la factura que sustituye a la cancelada.',
+            'reason_code.required' => 'Selecciona el motivo de la cancelación.',
+            'reason_code.in' => 'El motivo de la cancelación no es válido.',
+            'evidence.required' => 'Adjunta la evidencia fotográfica de la solicitud del cliente.',
+            'evidence.image' => 'La evidencia debe ser una imagen.',
+            'evidence.mimes' => 'La evidencia debe ser una imagen JPG, PNG o WEBP.',
+            'evidence.max' => 'La evidencia no debe superar los 10 MB.',
+        ]);
+
+        $document = $sale->invoiceDocuments()
+            ->whereKey($validated['document_id'])
+            ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+            ->first();
+
+        if (! $document) {
+            return back()->withErrors([
+                'document_id' => 'La factura seleccionada no pertenece a esta orden.',
+            ]);
+        }
+
+        $alreadyPending = $sale->cancellationRequests()
+            ->where('sale_invoice_document_id', $document->id)
+            ->where('status', InvoiceCancellationRequest::STATUS_PENDING)
+            ->exists();
+
+        if ($alreadyPending) {
+            return back()->withErrors([
+                'document_id' => 'Ya existe una solicitud de cancelación pendiente para esta factura.',
+            ]);
+        }
+
+        $cancellation = $sale->cancellationRequests()->create([
+            'sale_invoice_document_id' => $document->id,
+            'folio' => $document->folio,
+            'cte' => $validated['cte'],
+            'replacement_folio' => $validated['replacement_folio'],
+            'reason_code' => $validated['reason_code'],
+            'notes' => $validated['notes'] ?? null,
+            'status' => InvoiceCancellationRequest::STATUS_PENDING,
+            'requested_by_id' => $user->id,
+            'requested_by_name' => $user->name,
+            'requested_at' => now(),
+        ]);
+
+        $cancellation->addMediaFromRequest('evidence')
+            ->withCustomProperties($this->uploaderProperties())
+            ->toMediaCollection('request_evidence');
+
+        $saleFolio = ($sale->type === 'muestra' ? 'OM-' : 'OV-') . $sale->id;
+        $message = "Se solicitó la CANCELACIÓN de la factura {$document->folio} de la {$saleFolio}. "
+            . "Motivo: {$cancellation->reason_label}. Sustituida por: {$validated['replacement_folio']}.";
+
+        User::permission('Crear facturas')
+            ->get()
+            ->reject(fn ($notifiable) => (int) $notifiable->id === (int) $user->id)
+            ->each(fn ($notifiable) => $notifiable->notify(new BillingNotification($sale, $message)));
+
+        Log::info("Solicitud de cancelación de factura {$document->folio} registrada en la órden #{$sale->id} por el usuario {$user->id}");
+
+        return back()->with('success', 'Solicitud de cancelación de factura registrada correctamente.');
     }
 
     /**

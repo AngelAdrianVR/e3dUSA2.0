@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\InvoiceCancellationRequest;
 use App\Models\ProductExchange;
 use App\Models\Production;
 use App\Models\ProductionLog;
@@ -26,6 +27,8 @@ class SaleTimelineService
         'invoice_pdf' => ['type' => 'billing', 'title' => 'Factura timbrada (PDF) subida'],
         'invoice_xml' => ['type' => 'billing', 'title' => 'Factura timbrada (XML) subida'],
         'pre_invoice_review_evidence' => ['type' => 'review', 'title' => 'Evidencia de revisión de pre-factura'],
+        'request_evidence' => ['type' => 'warning', 'title' => 'Evidencia de solicitud de cancelación'],
+        'cancellation_evidence' => ['type' => 'review', 'title' => 'Evidencia de cancelación de factura'],
         'shipment-evidence' => ['type' => 'shipment', 'title' => 'Evidencia de salida de mercancía'],
         'shipment-received-evidence' => ['type' => 'evidence', 'title' => 'Evidencia de producto recibido'],
         'production_testigo_product' => ['type' => 'evidence', 'title' => 'Testigo: imagen del producto'],
@@ -40,10 +43,12 @@ class SaleTimelineService
             'productions.saleProduct.product:id,name,code',
             'shipments:id,sale_id,status,shipping_company,tracking_guide',
             'invoiceDocuments',
+            'cancellationRequests',
         ]);
 
         $productionIds = $sale->productions->pluck('id')->all();
         $shipmentIds = $sale->shipments->pluck('id')->all();
+        $cancellationIds = $sale->cancellationRequests->pluck('id')->all();
 
         $productionProducts = $sale->productions->mapWithKeys(fn (Production $production) => [
             $production->id => $production->saleProduct?->product?->name,
@@ -70,13 +75,15 @@ class SaleTimelineService
         $exchangeIds = $exchanges->pluck('id')->all();
 
         $media = Media::query()
-            ->where(function ($query) use ($sale, $shipmentIds, $exchangeIds) {
+            ->where(function ($query) use ($sale, $shipmentIds, $exchangeIds, $cancellationIds) {
                 $query->where(function ($q) use ($sale) {
                     $q->where('model_type', Sale::class)->where('model_id', $sale->id);
                 })->orWhere(function ($q) use ($shipmentIds) {
                     $q->where('model_type', Shipment::class)->whereIn('model_id', $shipmentIds);
                 })->orWhere(function ($q) use ($exchangeIds) {
                     $q->where('model_type', ProductExchange::class)->whereIn('model_id', $exchangeIds);
+                })->orWhere(function ($q) use ($cancellationIds) {
+                    $q->where('model_type', InvoiceCancellationRequest::class)->whereIn('model_id', $cancellationIds);
                 });
             })
             ->orderBy('created_at')
@@ -218,6 +225,49 @@ class SaleTimelineService
                         $document->reviewed_at?->toIso8601String()
                     ));
                 }
+            }
+        }
+
+        foreach ($sale->cancellationRequests as $cancellation) {
+            $requestDescription = 'Folio ' . $cancellation->folio . ' · Motivo: ' . $cancellation->reason_label;
+
+            if (filled($cancellation->replacement_folio)) {
+                $requestDescription .= ' · Sustituida por: ' . $cancellation->replacement_folio;
+            }
+
+            if (filled($cancellation->cte)) {
+                $requestDescription .= ' · CTE: ' . $cancellation->cte;
+            }
+
+            if (filled($cancellation->notes)) {
+                $requestDescription .= ' · ' . $cancellation->notes;
+            }
+
+            $events->push($this->event(
+                'invoice-cancellation-' . $cancellation->id . '-requested',
+                'warning',
+                'Solicitud de cancelación de factura',
+                $requestDescription,
+                $resolveUser($cancellation->requested_by_id, $cancellation->requested_by_name),
+                $cancellation->requested_at?->toIso8601String()
+            ));
+
+            if ($cancellation->processed_at) {
+                $completedDescription = 'Folio ' . $cancellation->folio . ' cancelado · Sustituida por: '
+                    . ($cancellation->replacement_folio ?: 'N/A');
+
+                if (filled($cancellation->processing_notes)) {
+                    $completedDescription .= ' · ' . $cancellation->processing_notes;
+                }
+
+                $events->push($this->event(
+                    'invoice-cancellation-' . $cancellation->id . '-completed',
+                    'review',
+                    'Cancelación de factura completada',
+                    $completedDescription,
+                    $resolveUser($cancellation->processed_by_id, $cancellation->processed_by_name),
+                    $cancellation->processed_at?->toIso8601String()
+                ));
             }
         }
 

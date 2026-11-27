@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\InvoiceCancellationRequest;
 use App\Models\Sale;
 use App\Models\SaleInvoiceDocument;
+use App\Notifications\SaleBillingUpdateNotification;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Illuminate\Database\Eloquent\Builder;
 use Carbon\Carbon;
@@ -62,6 +65,7 @@ class BillingDashboardController extends Controller
         $modalRelations = [
             'contact', 'user', 'branch.parent', 'branch.media', 'media', 'invoiceDocuments',
             'saleProducts.product.media', 'saleProducts.product.parent.media', 'quote',
+            'cancellationRequests.media',
         ];
 
         // 2. Query Principal para la tabla (también filtrada por mes/año).
@@ -123,6 +127,7 @@ class BillingDashboardController extends Controller
                 'sale.user', 'sale.branch.parent', 'sale.branch.media', 'sale.media',
                 'sale.invoiceDocuments', 'sale.saleProducts.product.media',
                 'sale.saleProducts.product.parent.media', 'sale.quote',
+                'sale.cancellationRequests.media',
             ])
             ->where('type', SaleInvoiceDocument::TYPE_PRE_INVOICE)
             ->whereIn('status', [
@@ -134,6 +139,42 @@ class BillingDashboardController extends Controller
             ->latest('updated_at')
             ->limit(50)
             ->get();
+
+        // Las solicitudes de cancelación de facturas timbradas se muestran en la
+        // misma tabla de solicitudes, resaltadas y con su propio tipo.
+        $cancellationRequests = InvoiceCancellationRequest::with([
+                'sale.user', 'sale.branch.parent', 'sale.branch.media', 'sale.media',
+                'sale.invoiceDocuments', 'sale.saleProducts.product.media',
+                'sale.saleProducts.product.parent.media', 'sale.quote',
+                'sale.cancellationRequests.media', 'media',
+            ])
+            ->where('status', InvoiceCancellationRequest::STATUS_PENDING)
+            ->whereHas('sale', fn ($q) => $q->whereNotIn('status', ['Pendiente', 'Cancelada']))
+            ->latest('updated_at')
+            ->limit(50)
+            ->get()
+            ->map(fn (InvoiceCancellationRequest $cancellation) => [
+                'id' => 'cancellation-' . $cancellation->id,
+                'request_type' => 'cancellation',
+                'folio' => $cancellation->folio,
+                'status' => 'Cancelación de factura',
+                'review_reason' => $cancellation->reason_label,
+                'stamping_requested_at' => null,
+                'reviewed_at' => $cancellation->requested_at,
+                'updated_at' => $cancellation->updated_at,
+                'sale' => $cancellation->sale,
+            ]);
+
+        $billingRequests = collect($billingRequests->all())
+            ->concat($cancellationRequests)
+            ->sortByDesc(function ($item) {
+                $updatedAt = $item instanceof \Illuminate\Database\Eloquent\Model
+                    ? $item->updated_at
+                    : ($item['updated_at'] ?? null);
+
+                return $updatedAt ? $updatedAt->getTimestamp() : 0;
+            })
+            ->values();
 
         return Inertia::render('Billing/Index', [
             'kpis' => $kpis,
@@ -168,6 +209,10 @@ class BillingDashboardController extends Controller
             $validated['stamped_invoice_folio'] ?? null,
             $sale->invoiceDocuments()
                 ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+                ->where(function ($query) {
+                    $query->whereNull('status')
+                        ->orWhere('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+                })
                 ->pluck('folio')
                 ->all()
         );
@@ -305,7 +350,7 @@ class BillingDashboardController extends Controller
     public function details(Request $request, Sale $sale)
     {
         abort_unless(
-            $request->user()->hasPermissionTo('Ver facturas'),
+            $request->user()->hasAnyPermission(['Ver facturas', 'Crear facturas']),
             403,
             'Solo el personal de facturación puede consultar estos datos.'
         );
@@ -313,9 +358,139 @@ class BillingDashboardController extends Controller
         $sale->load([
             'contact', 'user', 'branch.parent', 'branch.media', 'media', 'invoiceDocuments',
             'saleProducts.product.media', 'saleProducts.product.parent.media', 'quote',
+            'cancellationRequests.media',
         ]);
 
         return response()->json($sale);
+    }
+
+    /**
+     * Completa una solicitud de cancelación: registra la factura sustituta con
+     * sus archivos PDF/XML, guarda la evidencia de la cancelación y notifica al
+     * vendedor.
+     */
+    public function completeCancellationRequest(Request $request, Sale $sale, InvoiceCancellationRequest $cancellationRequest)
+    {
+        $user = $request->user();
+
+        abort_unless(
+            $user->hasPermissionTo('Crear facturas'),
+            403,
+            'Solo el personal encargado de facturas puede completar cancelaciones.'
+        );
+
+        abort_unless((int) $cancellationRequest->sale_id === (int) $sale->id, 404);
+
+        if (! $cancellationRequest->isPending()) {
+            return back()->withErrors([
+                'cancellation' => 'Esta solicitud de cancelación ya fue procesada.',
+            ]);
+        }
+
+        $request->validate([
+            'replacement_pdf' => ['nullable', 'array'],
+            'replacement_pdf.*' => ['file', 'mimes:pdf', 'max:10240'],
+            'replacement_xml' => ['nullable', 'array'],
+            'replacement_xml.*' => ['file', 'mimes:xml,txt', 'max:10240'],
+            'cancellation_evidence' => ['nullable', 'array', 'max:3'],
+            'cancellation_evidence.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'processing_notes' => ['nullable', 'string', 'max:2000'],
+        ], [
+            'replacement_pdf.*.mimes' => 'Los archivos de la factura sustituta deben ser PDF.',
+            'replacement_xml.*.mimes' => 'Los archivos de la factura sustituta deben ser XML.',
+            'cancellation_evidence.max' => 'Puedes adjuntar como máximo 3 imágenes de evidencia.',
+            'cancellation_evidence.*.image' => 'La evidencia debe ser una imagen.',
+            'cancellation_evidence.*.mimes' => 'La evidencia debe ser una imagen JPG, PNG o WEBP.',
+        ]);
+
+        $pdfFiles = $request->file('replacement_pdf') ?? [];
+        $xmlFiles = $request->file('replacement_xml') ?? [];
+
+        if (empty($pdfFiles) && empty($xmlFiles)) {
+            return back()->withErrors([
+                'replacement_pdf' => 'Adjunta al menos un archivo PDF o XML de la factura que sustituye a la cancelada.',
+            ]);
+        }
+
+        $replacementFolio = trim((string) $cancellationRequest->replacement_folio);
+
+        if ($replacementFolio === '') {
+            return back()->withErrors([
+                'replacement_folio' => 'La solicitud no tiene un folio de factura sustituta.',
+            ]);
+        }
+
+        $cancelledDocument = $cancellationRequest->document;
+
+        // La factura anterior deja de ser la vigente, pero se conserva para el
+        // historial y para poder alternar entre ambas tarjetas en los detalles.
+        $cancelledDocument?->update([
+            'status' => SaleInvoiceDocument::STATUS_CANCELLED,
+        ]);
+
+        // La factura sustituta queda registrada como la vigente y vinculada a la
+        // misma pre-factura, para que se muestre en el mismo lugar.
+        $sale->addInvoiceDocument(
+            $replacementFolio,
+            $cancelledDocument?->preInvoiceDocument,
+            $cancelledDocument?->preInvoiceDocument === null
+        );
+
+        $mediaProperties = array_merge([
+            'folio' => $replacementFolio,
+            'document_type' => SaleInvoiceDocument::TYPE_INVOICE,
+        ], $this->uploaderProperties($user));
+
+        foreach ($pdfFiles as $file) {
+            $sale->addMedia($file)
+                ->withCustomProperties($mediaProperties)
+                ->toMediaCollection('invoice_pdf');
+        }
+
+        foreach ($xmlFiles as $file) {
+            $sale->addMedia($file)
+                ->withCustomProperties($mediaProperties)
+                ->toMediaCollection('invoice_xml');
+        }
+
+        foreach ($request->file('cancellation_evidence') ?? [] as $image) {
+            $cancellationRequest->addMedia($image)
+                ->withCustomProperties($this->uploaderProperties($user))
+                ->toMediaCollection('cancellation_evidence');
+        }
+
+        $cancellationRequest->update([
+            'status' => InvoiceCancellationRequest::STATUS_COMPLETED,
+            'processed_by_id' => $user->id,
+            'processed_by_name' => $user->name,
+            'processed_at' => now(),
+            'processing_notes' => $request->input('processing_notes'),
+        ]);
+
+        $saleFolio = ($sale->type === 'muestra' ? 'OM-' : 'OV-') . $sale->id;
+
+        if ($sale->user && (int) $sale->user->id !== (int) $user->id) {
+            $sale->user->notify(new SaleBillingUpdateNotification(
+                $sale,
+                "La factura {$cancellationRequest->folio} de la {$saleFolio} fue CANCELADA. "
+                . "La factura {$replacementFolio} la sustituye y ya están disponibles sus archivos (PDF/XML)."
+            ));
+        }
+
+        Log::info("Cancelación de la factura {$cancellationRequest->folio} (sustituida por {$replacementFolio}) completada en la órden #{$sale->id} por el usuario {$user->id}");
+
+        return back()->with('success', 'Cancelación de factura registrada y factura sustituta cargada.');
+    }
+
+    /**
+     * Propiedades que identifican a quien sube los archivos, para el historial.
+     */
+    private function uploaderProperties($user): array
+    {
+        return [
+            'uploaded_by_id' => $user?->id,
+            'uploaded_by_name' => $user?->name,
+        ];
     }
 
     // Nuevo método para manejar la exportación

@@ -87,6 +87,188 @@
                     </div>
                 </div>
 
+                <!-- ================= SOLICITUDES DE CANCELACIÓN ================= -->
+                <div v-if="cancellationRequests.length" class="space-y-3">
+                    <div v-for="request in cancellationRequests" :key="'cancellation-' + request.id"
+                        class="rounded-lg border-2 p-3 space-y-2"
+                        :class="request.status === 'Pendiente'
+                            ? 'border-red-400 dark:border-red-500 bg-red-50 dark:bg-red-900/20'
+                            : 'border-emerald-300 dark:border-emerald-600 bg-emerald-50 dark:bg-emerald-900/20'">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-bold uppercase text-gray-800 dark:text-gray-100">
+                                <i class="fa-solid fa-file-circle-xmark text-red-500 mr-1"></i>
+                                Solicitud de cancelación · Factura {{ request.folio }}
+                            </span>
+                            <el-tag size="small" :type="request.status === 'Pendiente' ? 'danger' : 'success'" effect="plain">
+                                {{ request.status }}
+                            </el-tag>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 text-[11px] uppercase">
+                            <div>
+                                <span class="text-gray-500 dark:text-gray-400 block font-bold">CTE</span>
+                                <span class="text-gray-800 dark:text-gray-100">{{ request.cte || 'N/A' }}</span>
+                            </div>
+                            <div>
+                                <span class="text-gray-500 dark:text-gray-400 block font-bold">Sustituida Por</span>
+                                <span class="text-gray-800 dark:text-gray-100 font-mono">{{ request.replacement_folio || 'N/A' }}</span>
+                            </div>
+                            <div class="col-span-2">
+                                <span class="text-gray-500 dark:text-gray-400 block font-bold">Se Cancelará Por</span>
+                                <span class="text-gray-800 dark:text-gray-100">{{ request.reason_label }}</span>
+                            </div>
+                            <div v-if="request.notes" class="col-span-2">
+                                <span class="text-gray-500 dark:text-gray-400 block font-bold">Anotaciones Adicionales</span>
+                                <span class="text-gray-800 dark:text-gray-100 whitespace-pre-line">{{ request.notes }}</span>
+                            </div>
+                            <div class="col-span-2">
+                                <span class="text-gray-500 dark:text-gray-400 block font-bold">Solicitada</span>
+                                <span class="text-gray-800 dark:text-gray-100">
+                                    {{ request.requested_by_name || 'N/A' }} el {{ formatDateTime(request.requested_at) }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="text-[11px] uppercase">
+                            <span class="text-gray-500 dark:text-gray-400 block font-bold">Aviso oficial de cancelación</span>
+                            <a href="https://share.google/yy3ZlxVT09tKFIX0U" target="_blank" rel="noopener noreferrer"
+                                class="font-bold text-blue-600 dark:text-blue-400 underline break-all">
+                                https://share.google/yy3ZlxVT09tKFIX0U
+                            </a>
+                        </div>
+
+                        <div v-if="cancellationRequestEvidence(request).length">
+                            <span class="text-[11px] text-gray-500 dark:text-gray-400 block font-bold uppercase">Evidencia de la solicitud del cliente</span>
+                            <div class="flex flex-wrap gap-2 mt-1">
+                                <el-image
+                                    v-for="file in cancellationRequestEvidence(request)"
+                                    :key="file.id"
+                                    :src="file.original_url"
+                                    :preview-src-list="cancellationRequestEvidence(request).map((item) => item.original_url)"
+                                    :initial-index="cancellationRequestEvidence(request).findIndex((item) => item.id === file.id)"
+                                    :preview-teleported="true"
+                                    fit="cover"
+                                    class="size-16 rounded border border-red-300 dark:border-red-700 cursor-pointer"
+                                />
+                            </div>
+                        </div>
+
+                        <div v-if="request.processed_at" class="text-[11px] uppercase text-emerald-700 dark:text-emerald-300">
+                            <p>
+                                <span class="font-bold">Cancelada por</span> {{ request.processed_by_name || 'N/A' }}
+                                el {{ formatDateTime(request.processed_at) }}.
+                            </p>
+                            <p v-if="request.processing_notes"><span class="font-bold">Observaciones:</span> {{ request.processing_notes }}</p>
+                            <div v-if="cancellationEvidence(request).length" class="mt-1">
+                                <span class="font-bold">Evidencia de la cancelación:</span>
+                                <div class="flex flex-wrap gap-2 mt-1">
+                                    <el-image
+                                        v-for="file in cancellationEvidence(request)"
+                                        :key="file.id"
+                                        :src="file.original_url"
+                                        :preview-src-list="cancellationEvidence(request).map((item) => item.original_url)"
+                                        :initial-index="cancellationEvidence(request).findIndex((item) => item.id === file.id)"
+                                        :preview-teleported="true"
+                                        fit="cover"
+                                        class="size-16 rounded border border-emerald-300 dark:border-emerald-700 cursor-pointer"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Captura de la cancelación por parte de facturación -->
+                        <div v-else-if="canUploadInvoiceFiles" class="rounded border border-red-200 dark:border-red-800 bg-white/70 dark:bg-slate-900/40 p-2 space-y-2">
+                            <p class="text-[11px] font-bold uppercase text-red-700 dark:text-red-300">
+                                Registra la cancelación y la factura que la sustituye
+                            </p>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                    <span class="text-[10px] text-gray-500 dark:text-gray-400 block font-bold uppercase mb-1">PDF de la factura sustituta</span>
+                                    <FileDropzone
+                                        v-if="!cancellationFormFor(request).pdf.length"
+                                        accept=".pdf,application/pdf"
+                                        :multiple="false"
+                                        :disabled="cancellationFormFor(request).busy"
+                                        label="Subir PDF"
+                                        hint="Arrastra aquí o haz clic"
+                                        @files="onCancellationFiles(request, 'pdf', $event)"
+                                    />
+                                    <ul v-if="cancellationFormFor(request).pdf.length" class="mt-1 space-y-1">
+                                        <li v-for="(file, index) in cancellationFormFor(request).pdf" :key="'pdf-' + index"
+                                            class="flex items-center justify-between gap-2 text-[11px] rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/20 px-2 py-1">
+                                            <span class="truncate text-gray-600 dark:text-gray-300">
+                                                <i class="fa-regular fa-file-pdf mr-1 text-red-500"></i>{{ file.name }}
+                                            </span>
+                                            <button type="button" class="text-gray-400 hover:text-red-500" @click="removeCancellationFile(request, 'pdf', index)">
+                                                <i class="fa-solid fa-trash-can"></i>
+                                            </button>
+                                        </li>
+                                    </ul>
+                                </div>
+
+                                <div>
+                                    <span class="text-[10px] text-gray-500 dark:text-gray-400 block font-bold uppercase mb-1">XML de la factura sustituta</span>
+                                    <FileDropzone
+                                        v-if="!cancellationFormFor(request).xml.length"
+                                        accept=".xml,text/xml,application/xml"
+                                        :multiple="false"
+                                        :disabled="cancellationFormFor(request).busy"
+                                        label="Subir XML"
+                                        hint="Arrastra aquí o haz clic"
+                                        @files="onCancellationFiles(request, 'xml', $event)"
+                                    />
+                                    <ul v-if="cancellationFormFor(request).xml.length" class="mt-1 space-y-1">
+                                        <li v-for="(file, index) in cancellationFormFor(request).xml" :key="'xml-' + index"
+                                            class="flex items-center justify-between gap-2 text-[11px] rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/20 px-2 py-1">
+                                            <span class="truncate text-gray-600 dark:text-gray-300">
+                                                <i class="fa-regular fa-file-code mr-1 text-blue-500"></i>{{ file.name }}
+                                            </span>
+                                            <button type="button" class="text-gray-400 hover:text-red-500" @click="removeCancellationFile(request, 'xml', index)">
+                                                <i class="fa-solid fa-trash-can"></i>
+                                            </button>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+
+                            <div>
+                                <span class="text-[10px] text-gray-500 dark:text-gray-400 block font-bold uppercase mb-1">Evidencia de que la cancelación se realizó (máx. 3 imágenes)</span>
+                                <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden"
+                                    :ref="'cancellationEvidenceInput-' + request.id"
+                                    @change="onCancellationEvidence(request, $event)" />
+                                <el-button size="small" :disabled="cancellationFormFor(request).evidence.length >= 3"
+                                    @click="triggerCancellationEvidence(request)">
+                                    <i class="fa-solid fa-camera mr-1"></i> Adjuntar imagen
+                                </el-button>
+                                <div v-if="cancellationFormFor(request).evidence.length" class="mt-2 flex flex-wrap gap-2">
+                                    <div v-for="(item, index) in cancellationFormFor(request).evidence" :key="'ev-' + index"
+                                        class="relative group">
+                                        <img :src="item.url" :alt="item.file.name"
+                                            class="size-16 object-cover rounded border border-gray-300 dark:border-slate-600" />
+                                        <button type="button" title="Eliminar evidencia"
+                                            class="absolute -top-1.5 -right-1.5 size-5 flex items-center justify-center rounded-full bg-red-600 text-white shadow"
+                                            @click="removeCancellationEvidence(request, index)">
+                                            <i class="fa-solid fa-xmark text-[10px]"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <span class="text-[10px] text-gray-500 dark:text-gray-400 block font-bold uppercase mb-1">Observaciones adicionales</span>
+                                <el-input v-model="cancellationFormFor(request).notes" type="textarea" :rows="2" maxlength="2000"
+                                    placeholder="Observaciones de la cancelación..." />
+                            </div>
+
+                            <el-button type="danger" size="small" :loading="cancellationFormFor(request).busy"
+                                @click="submitCancellation(request)">
+                                <i class="fa-solid fa-check mr-1"></i> Confirmar cancelación y cargar factura sustituta
+                            </el-button>
+                        </div>
+                    </div>
+                </div>
+
                 <p v-if="!fiscalPairs.length" class="text-xs text-gray-500 dark:text-gray-400">
                     Aún no hay folios de pre-factura registrados. Captura un folio abajo para comenzar.
                 </p>
@@ -196,47 +378,62 @@
                         No existe pre-factura
                     </div>
 
-                    <!-- Columna derecha: factura timbrada -->
-                    <div v-if="pair.invoice" class="rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-slate-700/40 p-3">
+                    <!-- Columna derecha: factura timbrada vigente (con acceso a la cancelada) -->
+                    <div v-if="pair.invoice || pair.cancelled" class="rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-slate-700/40 p-3">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                             <span class="text-xs font-bold uppercase text-gray-800 dark:text-gray-100">
-                                <i class="fa-solid fa-file-invoice-dollar text-emerald-500 mr-1"></i>Factura {{ pair.invoice.folio }}
+                                <i class="fa-solid fa-file-invoice-dollar text-emerald-500 mr-1"></i>Factura {{ displayedInvoice(pair).folio }}
                             </span>
                             <div class="flex items-center gap-1">
-                                <el-tag v-if="!pair.invoice.pre_invoice_document_id" size="small" type="info" effect="plain">
+                                <el-tag v-if="isShowingCancelled(pair)" size="small" type="danger" effect="plain">
+                                    Cancelada
+                                </el-tag>
+                                <el-tag v-else-if="pair.cancelled" size="small" type="success" effect="plain">
+                                    Vigente
+                                </el-tag>
+                                <el-tag v-if="!displayedInvoice(pair).pre_invoice_document_id" size="small" type="info" effect="plain">
                                     Sin pre-factura
                                 </el-tag>
-                                <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar folio de factura"
+                                <el-tooltip v-if="pair.invoice && pair.cancelled"
+                                    :content="isShowingCancelled(pair) ? 'Ver factura vigente' : 'Ver factura cancelada'"
+                                    placement="top">
+                                    <button type="button"
+                                        class="text-gray-500 hover:text-indigo-600 dark:hover:text-indigo-400 px-1"
+                                        @click.stop="toggleCancelledInvoice(pair)">
+                                        <i class="fa-solid fa-arrow-right-arrow-left text-xs"></i>
+                                    </button>
+                                </el-tooltip>
+                                <button v-if="!isShowingCancelled(pair) && canUploadInvoiceFiles" type="button" title="Eliminar folio de factura"
                                     class="text-gray-400 hover:text-red-500 px-1" @click.stop="deleteInvoiceDocument(pair.invoice)">
                                     <i class="fa-solid fa-trash-can text-xs"></i>
                                 </button>
                             </div>
                         </div>
 
-                        <template v-for="kind in ['pdf', 'xml']" :key="'inv-' + pair.invoice.id + '-' + kind">
+                        <template v-for="kind in ['pdf', 'xml']" :key="'inv-' + displayedInvoice(pair).id + '-' + kind">
                             <div class="rounded border border-gray-200 dark:border-slate-700 px-2 py-1.5 mb-1 last:mb-0 bg-white dark:bg-slate-900">
                                 <div class="flex items-center justify-between gap-2">
                                     <div class="flex items-center gap-2 min-w-0">
-                                        <i :class="filesForDocument(pair.invoice, kind).length ? 'fa-solid fa-circle-check text-emerald-500' : 'fa-regular fa-circle text-gray-300 dark:text-gray-600'"></i>
+                                        <i :class="filesForDocument(displayedInvoice(pair), kind).length ? 'fa-solid fa-circle-check text-emerald-500' : 'fa-regular fa-circle text-gray-300 dark:text-gray-600'"></i>
                                         <span class="text-[11px] font-bold uppercase text-gray-700 dark:text-gray-300">{{ kind === 'pdf' ? 'PDF' : 'XML' }}</span>
                                         <span class="text-[11px] text-gray-500 dark:text-gray-400">
-                                            {{ filesForDocument(pair.invoice, kind).length ? `${filesForDocument(pair.invoice, kind).length} archivo(s)` : 'Sin archivo' }}
+                                            {{ filesForDocument(displayedInvoice(pair), kind).length ? `${filesForDocument(displayedInvoice(pair), kind).length} archivo(s)` : 'Sin archivo' }}
                                         </span>
                                     </div>
                                 </div>
                                 <FileDropzone
-                                    v-if="canUploadInvoiceFiles && (allowMultipleInvoiceFiles || !filesForDocument(pair.invoice, kind).length)"
+                                    v-if="!isShowingCancelled(pair) && canUploadInvoiceFiles && (allowMultipleInvoiceFiles || !filesForDocument(displayedInvoice(pair), kind).length)"
                                     class="mt-1.5"
                                     :accept="kind === 'pdf' ? '.pdf,application/pdf' : '.xml,text/xml,application/xml'"
                                     :multiple="allowMultipleInvoiceFiles"
                                     :disabled="uploadingFile !== null"
-                                    :busy="uploadingFile === (pair.invoice.type + '-' + pair.invoice.id + '-' + kind)"
+                                    :busy="uploadingFile === (displayedInvoice(pair).type + '-' + displayedInvoice(pair).id + '-' + kind)"
                                     :label="`Subir ${kind === 'pdf' ? 'PDF' : 'XML'}`"
                                     hint="Arrastra aquí o haz clic para seleccionar"
-                                    @files="sendInvoiceFiles(kind, $event, pair.invoice.type, pair.invoice.id)"
+                                    @files="sendInvoiceFiles(kind, $event, displayedInvoice(pair).type, displayedInvoice(pair).id)"
                                 />
-                                <ul v-if="filesForDocument(pair.invoice, kind).length" class="mt-1 space-y-1">
-                                    <li v-for="file in filesForDocument(pair.invoice, kind)" :key="file.id" class="flex items-center justify-between gap-2">
+                                <ul v-if="filesForDocument(displayedInvoice(pair), kind).length" class="mt-1 space-y-1">
+                                    <li v-for="file in filesForDocument(displayedInvoice(pair), kind)" :key="file.id" class="flex items-center justify-between gap-2">
                                         <a :href="file.original_url" target="_blank"
                                             class="text-xs text-blue-600 dark:text-blue-400 hover:underline truncate"
                                             :title="file.file_name">
@@ -247,7 +444,7 @@
                                                 class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400" title="Descargar">
                                                 <i class="fa-solid fa-download text-xs"></i>
                                             </a>
-                                            <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar archivo"
+                                            <button v-if="!isShowingCancelled(pair) && canUploadInvoiceFiles" type="button" title="Eliminar archivo"
                                                 class="text-gray-400 hover:text-red-500" @click="deleteInvoiceFile(file)">
                                                 <i class="fa-solid fa-trash-can text-xs"></i>
                                             </button>
@@ -543,6 +740,7 @@ import FileView from "@/Components/MyComponents/FileView.vue";
 import FileDropzone from "@/Components/MyComponents/FileDropzone.vue";
 import { useForm, router } from "@inertiajs/vue3";
 import { ElMessage, ElMessageBox } from 'element-plus';
+import axios from 'axios';
 
 export default {
     name: 'SaleDetailsModal',
@@ -567,30 +765,76 @@ export default {
         stampedInvoiceDocuments() {
             return [...this.invoiceDocuments.filter(d => d.type === 'invoice')].sort((a, b) => a.id - b.id);
         },
-        // Empareja cada pre-factura con su factura timbrada. Las facturas
-        // registradas sin vínculo se emparejan por orden (compatibilidad) y las
-        // que sobran se muestran del lado derecho con "No existe pre-factura".
+        cancellationRequests() {
+            return [...(this.sale?.cancellation_requests || [])].sort((a, b) => a.id - b.id);
+        },
+        // Empareja cada pre-factura con su factura timbrada vigente. La factura
+        // cancelada se guarda aparte para alternar entre ambas tarjetas.
         fiscalPairs() {
-            const used = new Set();
+            const invoices = this.stampedInvoiceDocuments;
+            const cancelled = invoices.filter((doc) => doc.status === 'Cancelada');
+            const active = invoices.filter((doc) => doc.status !== 'Cancelada');
+
+            const replacementByCancelledId = new Map();
+            this.cancellationRequests.forEach((request) => {
+                if (!request.sale_invoice_document_id) return;
+
+                const replacement = invoices.find((doc) => doc.folio === request.replacement_folio);
+                if (replacement) {
+                    replacementByCancelledId.set(Number(request.sale_invoice_document_id), replacement);
+                }
+            });
+
+            const usedActive = new Set();
+            const usedCancelled = new Set();
+
             const pairs = this.preInvoiceDocuments.map((preInvoice) => {
-                let invoice = this.stampedInvoiceDocuments.find(
-                    (doc) => doc.pre_invoice_document_id === preInvoice.id
-                );
+                let invoice = active.find((doc) => doc.pre_invoice_document_id === preInvoice.id);
 
                 if (!invoice) {
-                    invoice = this.stampedInvoiceDocuments.find(
-                        (doc) => !doc.pre_invoice_document_id && !doc.is_independent && !used.has(doc.id)
+                    invoice = active.find(
+                        (doc) => !doc.pre_invoice_document_id && !doc.is_independent && !usedActive.has(doc.id)
                     );
                 }
 
-                if (invoice) used.add(invoice.id);
+                if (invoice) usedActive.add(invoice.id);
 
-                return { preInvoice, invoice: invoice ?? null };
+                let cancelledInvoice = cancelled.find((doc) => doc.pre_invoice_document_id === preInvoice.id);
+
+                if (!cancelledInvoice && invoice) {
+                    for (const [cancelledId, replacement] of replacementByCancelledId.entries()) {
+                        if (replacement.id === invoice.id) {
+                            cancelledInvoice = cancelled.find((doc) => doc.id === cancelledId);
+                            break;
+                        }
+                    }
+                }
+
+                if (cancelledInvoice) usedCancelled.add(cancelledInvoice.id);
+
+                return { preInvoice, invoice: invoice ?? null, cancelled: cancelledInvoice ?? null };
             });
 
-            this.stampedInvoiceDocuments
-                .filter((doc) => !used.has(doc.id))
-                .forEach((invoice) => pairs.push({ preInvoice: null, invoice }));
+            active
+                .filter((doc) => !usedActive.has(doc.id))
+                .forEach((invoice) => {
+                    let cancelledInvoice = null;
+
+                    for (const [cancelledId, replacement] of replacementByCancelledId.entries()) {
+                        if (replacement.id === invoice.id) {
+                            cancelledInvoice = cancelled.find((doc) => doc.id === cancelledId) || null;
+                            break;
+                        }
+                    }
+
+                    if (cancelledInvoice) usedCancelled.add(cancelledInvoice.id);
+
+                    pairs.push({ preInvoice: null, invoice, cancelled: cancelledInvoice });
+                });
+
+            cancelled
+                .filter((doc) => !usedCancelled.has(doc.id))
+                .forEach((cancelledInvoice) => pairs.push({ preInvoice: null, invoice: null, cancelled: cancelledInvoice }));
 
             return pairs;
         },
@@ -651,23 +895,44 @@ export default {
             invoiceFolioInputs: {},
             unrelatedInvoiceFolio: '',
             registeringInvoiceKey: null,
+            // Estado de captura de cada solicitud de cancelación (archivos, evidencia y notas).
+            cancellationForms: {},
+            // Alterna entre la factura vigente y la cancelada de cada par.
+            cancelledToggle: {},
         };
     },
     watch: {
         sale: {
             immediate: true,
             handler(newVal, oldVal) {
-                if (newVal) {
-                    // Si se actualizó la misma venta (p. ej. al subir un archivo de factura),
-                    // conservamos los folios capturados por el usuario.
-                    if (oldVal && oldVal.id === newVal.id) return;
+                if (!newVal) return;
 
-                    this.applyFoliosFromSale(newVal);
-
-                    this.parentToggles = {};
-                    this.invoiceFolioInputs = {};
-                    this.unrelatedInvoiceFolio = '';
+                if (oldVal && oldVal.id !== newVal.id) {
+                    this.cancellationForms = {};
                 }
+
+                // Cada solicitud necesita su estado de captura disponible desde el primer render.
+                (newVal.cancellation_requests || []).forEach((request) => {
+                    if (!this.cancellationForms[request.id]) {
+                        this.cancellationForms[request.id] = {
+                            pdf: [],
+                            xml: [],
+                            evidence: [],
+                            notes: '',
+                            busy: false,
+                        };
+                    }
+                });
+
+                // Si se actualizó la misma venta (p. ej. al subir un archivo de factura),
+                // conservamos los folios capturados por el usuario.
+                if (oldVal && oldVal.id === newVal.id) return;
+
+                this.applyFoliosFromSale(newVal);
+
+                this.parentToggles = {};
+                this.invoiceFolioInputs = {};
+                this.unrelatedInvoiceFolio = '';
             }
         }
     },
@@ -680,6 +945,127 @@ export default {
             this.folios.stamped_invoice = sale?.stamped_invoice_folio
                 ? sale.stamped_invoice_folio.split(',').map(s => s.trim()).filter(s => s)
                 : [];
+        },
+        pairKey(pair) {
+            return `${pair.preInvoice?.id ?? 'x'}-${pair.invoice?.id ?? 'x'}-${pair.cancelled?.id ?? 'x'}`;
+        },
+        isShowingCancelled(pair) {
+            if (!pair.cancelled) return false;
+            if (!pair.invoice) return true;
+
+            return !!this.cancelledToggle[this.pairKey(pair)];
+        },
+        displayedInvoice(pair) {
+            return this.isShowingCancelled(pair) ? pair.cancelled : pair.invoice;
+        },
+        toggleCancelledInvoice(pair) {
+            const key = this.pairKey(pair);
+            this.cancelledToggle[key] = !this.cancelledToggle[key];
+        },
+        cancellationFormFor(request) {
+            if (!this.cancellationForms[request.id]) {
+                this.cancellationForms[request.id] = {
+                    pdf: [],
+                    xml: [],
+                    evidence: [],
+                    notes: '',
+                    busy: false,
+                };
+            }
+
+            return this.cancellationForms[request.id];
+        },
+        onCancellationFiles(request, kind, files) {
+            const form = this.cancellationFormFor(request);
+            form[kind] = files;
+        },
+        removeCancellationFile(request, kind, index) {
+            const form = this.cancellationFormFor(request);
+            form[kind].splice(index, 1);
+        },
+        triggerCancellationEvidence(request) {
+            const ref = this.$refs['cancellationEvidenceInput-' + request.id];
+            const input = Array.isArray(ref) ? ref[0] : ref;
+            input?.click();
+        },
+        onCancellationEvidence(request, event) {
+            const form = this.cancellationFormFor(request);
+            const files = Array.from(event.target.files || []);
+
+            if (form.evidence.length + files.length > 3) {
+                ElMessage.warning('Puedes adjuntar como máximo 3 imágenes de evidencia.');
+                event.target.value = '';
+                return;
+            }
+
+            form.evidence = [
+                ...form.evidence,
+                ...files.map((file) => ({ file, url: URL.createObjectURL(file) })),
+            ];
+            event.target.value = '';
+        },
+        removeCancellationEvidence(request, index) {
+            const form = this.cancellationFormFor(request);
+            const [removed] = form.evidence.splice(index, 1);
+
+            if (removed?.url) {
+                URL.revokeObjectURL(removed.url);
+            }
+        },
+        cancellationEvidence(request) {
+            return (request?.media || []).filter((file) => file.collection_name === 'cancellation_evidence');
+        },
+        cancellationRequestEvidence(request) {
+            return (request?.media || []).filter((file) => file.collection_name === 'request_evidence');
+        },
+        submitCancellation(request) {
+            const form = this.cancellationFormFor(request);
+
+            if (!form.pdf.length && !form.xml.length) {
+                ElMessage.warning('Adjunta al menos un archivo PDF o XML de la factura que sustituye a la cancelada.');
+                return;
+            }
+
+            const formData = new FormData();
+            form.pdf.forEach((file) => formData.append('replacement_pdf[]', file));
+            form.xml.forEach((file) => formData.append('replacement_xml[]', file));
+            form.evidence.forEach((item) => formData.append('cancellation_evidence[]', item.file));
+            if (form.notes.trim()) {
+                formData.append('processing_notes', form.notes.trim().toUpperCase());
+            }
+
+            form.busy = true;
+            router.post(route('billing.invoice-cancellation-requests.complete', {
+                sale: this.sale.id,
+                cancellationRequest: request.id,
+            }), formData, {
+                forceFormData: true,
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: async () => {
+                    ElMessage.success('Cancelación registrada y factura sustituta cargada.');
+                    (form.evidence || []).forEach((item) => item.url && URL.revokeObjectURL(item.url));
+                    delete this.cancellationForms[request.id];
+                    await this.refreshSale();
+                    this.$emit('saved');
+                },
+                onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo completar la cancelación.'),
+                onFinish: () => {
+                    form.busy = false;
+                },
+            });
+        },
+        async refreshSale() {
+            try {
+                const { data } = await axios.get(route('billing.sale-details', this.sale.id));
+
+                // Los folios vigentes cambian tras una cancelación (se quita el
+                // folio cancelado y se agrega el sustituto).
+                this.applyFoliosFromSale(data);
+                this.$emit('sale-updated', data);
+            } catch (error) {
+                // El padre recarga los datos de la tabla aunque falle este refresco.
+            }
         },
         getBusinessName(sale) {
             if (!sale || !sale.branch) return 'N/A';

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Branch;
+use App\Models\InvoiceCancellationRequest;
 use App\Models\Sale;
 use App\Models\SaleInvoiceDocument;
 use App\Models\User;
@@ -457,6 +458,118 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $this->assertSame('F-200', $sale->stamped_invoice_folio);
         $this->assertNotNull($document->fresh());
         $this->assertNotNull($invoice->fresh());
+    }
+
+    public function test_requesting_invoice_cancellation_notifies_billing_and_stores_evidence(): void
+    {
+        [$sale, , $seller] = $this->makeSaleWithPreInvoice();
+        $invoice = $sale->invoiceDocuments()->create([
+            'type' => SaleInvoiceDocument::TYPE_INVOICE,
+            'folio' => 'F-OLD',
+        ]);
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.store', $sale), [
+                'document_id' => $invoice->id,
+                'cte' => 'CTE-123',
+                'replacement_folio' => 'F-NEW',
+                'reason_code' => 'FP',
+                'notes' => 'El cliente cambió de PPD a PUE.',
+                'evidence' => UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG)),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $cancellation = InvoiceCancellationRequest::firstOrFail();
+
+        $this->assertSame('F-OLD', $cancellation->folio);
+        $this->assertSame(InvoiceCancellationRequest::STATUS_PENDING, $cancellation->status);
+        $this->assertSame('Cambio de forma de pago PUE o PPD', $cancellation->reason_label);
+        $this->assertCount(1, $cancellation->getMedia('request_evidence'));
+
+        Notification::assertSentTo($billing, BillingNotification::class, function ($notification) {
+            $data = $notification->toArray($notification);
+
+            return str_contains($data['message'], 'CANCELACIÓN')
+                && str_contains($data['message'], 'F-OLD');
+        });
+        Notification::assertNotSentTo($seller, BillingNotification::class);
+    }
+
+    public function test_cancellation_request_requires_a_stamped_invoice_of_the_sale(): void
+    {
+        [$sale, $preInvoice, $seller] = $this->makeSaleWithPreInvoice();
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.store', $sale), [
+                'document_id' => $preInvoice->id,
+                'cte' => 'CTE-123',
+                'replacement_folio' => 'F-NEW',
+                'reason_code' => 'CU',
+                'evidence' => UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG)),
+            ])
+            ->assertSessionHasErrors(['document_id']);
+
+        $this->assertSame(0, InvoiceCancellationRequest::count());
+    }
+
+    public function test_completing_a_cancellation_uploads_replacement_invoice_and_notifies_seller(): void
+    {
+        [$sale, $preInvoice, $seller] = $this->makeSaleWithPreInvoice();
+        $invoice = $sale->invoiceDocuments()->create([
+            'type' => SaleInvoiceDocument::TYPE_INVOICE,
+            'folio' => 'F-OLD',
+            'pre_invoice_document_id' => $preInvoice->id,
+        ]);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.store', $sale), [
+                'document_id' => $invoice->id,
+                'cte' => 'CTE-123',
+                'replacement_folio' => 'F-NEW',
+                'reason_code' => 'RS',
+                'evidence' => UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG)),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $cancellation = InvoiceCancellationRequest::firstOrFail();
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->post(route('billing.invoice-cancellation-requests.complete', [$sale, $cancellation]), [
+                'replacement_pdf' => [UploadedFile::fake()->create('factura.pdf', 50, 'application/pdf')],
+                'replacement_xml' => [UploadedFile::fake()->create('factura.xml', 20, 'text/xml')],
+                'cancellation_evidence' => [
+                    UploadedFile::fake()->createWithContent('acuse1.png', base64_decode(self::PNG)),
+                    UploadedFile::fake()->createWithContent('acuse2.png', base64_decode(self::PNG)),
+                ],
+                'processing_notes' => 'Cancelada ante el SAT.',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $cancellation->refresh();
+        $this->assertSame(InvoiceCancellationRequest::STATUS_COMPLETED, $cancellation->status);
+        $this->assertNotNull($cancellation->processed_at);
+        $this->assertCount(2, $cancellation->getMedia('cancellation_evidence'));
+
+        $this->assertSame(SaleInvoiceDocument::STATUS_CANCELLED, $invoice->fresh()->status);
+
+        $replacement = $sale->invoiceDocuments()->where('folio', 'F-NEW')->firstOrFail();
+        $this->assertSame($preInvoice->id, $replacement->pre_invoice_document_id);
+
+        $sale->refresh();
+        // La factura cancelada ya no es la vigente: solo queda el folio sustituto.
+        $this->assertSame('F-NEW', $sale->stamped_invoice_folio);
+        $this->assertNotNull($invoice->fresh());
+        $this->assertCount(1, $sale->getMedia('invoice_pdf'));
+        $this->assertCount(1, $sale->getMedia('invoice_xml'));
+
+        Notification::assertSentTo($seller, SaleBillingUpdateNotification::class, function ($notification) {
+            $data = $notification->toArray($notification);
+
+            return str_contains($data['message'], 'CANCELADA')
+                && str_contains($data['message'], 'F-NEW');
+        });
     }
 
     private function attachPreInvoiceFile(Sale $sale, string $folio): void
