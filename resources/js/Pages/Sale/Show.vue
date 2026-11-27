@@ -395,16 +395,16 @@
                 <div class="bg-white dark:bg-slate-800/50 shadow-lg rounded-lg p-4 min-h-[300px]">
                     
                     <!-- TABS HEADER -->
-                    <div class="flex space-x-6 border-b dark:border-gray-600 mb-4 px-2">
+                    <div class="flex flex-wrap gap-x-6 gap-y-2 border-b dark:border-gray-600 mb-4 px-2">
                         <button 
-                            @click="activeTab = 'products'" 
+                            @click="setActiveTab('products')" 
                             class="pb-2 text-sm font-semibold transition-colors relative"
                             :class="activeTab === 'products' ? 'text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
                         >
                             Productos de la Órden
                         </button>
                         <button 
-                            @click="activeTab = 'exchanges'" 
+                            @click="setActiveTab('exchanges')" 
                             class="pb-2 text-sm font-semibold transition-colors relative flex items-center gap-2"
                             :class="activeTab === 'exchanges' ? 'text-amber-600 dark:text-amber-400 border-b-2 border-amber-600 dark:border-amber-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
                         >
@@ -414,24 +414,31 @@
                             </span>
                         </button>
                         <button 
-                            @click="activeTab = 'fiscal'" 
+                            @click="setActiveTab('fiscal')" 
                             class="pb-2 text-sm font-semibold transition-colors relative flex items-center gap-2"
                             :class="activeTab === 'fiscal' ? 'text-emerald-600 dark:text-emerald-400 border-b-2 border-emerald-600 dark:border-emerald-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
                         >
                             Información Fiscal
-                            <span v-if="invoiceFiles.length" class="bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs px-1.5 py-0.5 rounded-full">
-                                {{ invoiceFiles.length }}/2
+                            <span v-if="invoiceFileCount" class="bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-xs px-1.5 py-0.5 rounded-full">
+                                {{ invoiceFileCount }}
                             </span>
                         </button>
                         <button 
-                            @click="activeTab = 'evidence'" 
+                            @click="setActiveTab('evidence')" 
                             class="pb-2 text-sm font-semibold transition-colors relative flex items-center gap-2"
                             :class="activeTab === 'evidence' ? 'text-purple-600 dark:text-purple-400 border-b-2 border-purple-600 dark:border-purple-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
                         >
-                            Evidencias
+                            Evidencias y testigos
                             <span class="bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-xs px-1.5 py-0.5 rounded-full">
                                 {{ evidenceLoaded }}/{{ evidenceExpected }}
                             </span>
+                        </button>
+                        <button
+                            @click="setActiveTab('history')"
+                            class="pb-2 text-sm font-semibold transition-colors relative flex items-center gap-2"
+                            :class="activeTab === 'history' ? 'text-sky-600 dark:text-sky-400 border-b-2 border-sky-600 dark:border-sky-400' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
+                        >
+                            <i class="fa-solid fa-clock-rotate-left"></i> Historial de Acciones
                         </button>
                     </div>
 
@@ -540,7 +547,7 @@
                     </div>
 
                     <!-- TAB 3: INFORMACIÓN FISCAL -->
-                    <div v-if="activeTab === 'fiscal'" class="space-y-4 max-h-[65vh] overflow-auto">
+                    <div v-if="activeTab === 'fiscal'" class="space-y-4 max-h-[65vh] overflow-auto uppercase">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-gray-50 dark:bg-slate-700/40 rounded-lg p-4 border border-gray-200 dark:border-gray-600">
                             <div>
                                 <span class="text-[11px] uppercase font-bold text-gray-500 dark:text-gray-400 block">Razón Social</span>
@@ -552,120 +559,203 @@
                             </div>
                         </div>
 
-                        <div>
-                            <h4 class="text-sm font-bold text-gray-700 dark:text-gray-300 mb-2 border-b dark:border-gray-600 pb-1">
-                                <i class="fa-solid fa-file-invoice-dollar mr-2"></i>Archivos de la Factura
-                            </h4>
+                        <input ref="pdfUploadInput" type="file" :multiple="allowMultipleInvoiceFiles" accept=".pdf,application/pdf" class="hidden"
+                            @change="onUploadSelection" />
+                        <input ref="xmlUploadInput" type="file" :multiple="allowMultipleInvoiceFiles" accept=".xml,text/xml,application/xml" class="hidden"
+                            @change="onUploadSelection" />
 
-                            <div class="space-y-2">
-                                <!-- PDF -->
-                                <div class="rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-slate-700/40 px-3 py-2">
-                                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                                        <div class="flex items-center gap-2 min-w-0">
-                                            <i :class="invoicePdfs.length ? 'fa-solid fa-circle-check text-emerald-500' : 'fa-regular fa-circle text-gray-300 dark:text-gray-600'"></i>
-                                            <span class="text-xs font-bold uppercase text-gray-700 dark:text-gray-300">PDF</span>
-                                            <span class="text-xs text-gray-500 dark:text-gray-400">
-                                                {{ invoicePdfs.length ? `${invoicePdfs.length} archivo(s)` : 'Sin archivo' }}
-                                            </span>
-                                        </div>
-                                        <template v-if="canUploadInvoiceFiles">
-                                            <input ref="invoicePdfInput" type="file" multiple accept=".pdf,application/pdf" class="hidden"
-                                                @change="uploadInvoiceFile('pdf', $event)" />
-                                            <SecondaryButton class="!text-xs" :disabled="uploadingInvoiceFile === 'pdf'" @click="$refs.invoicePdfInput.click()">
-                                                <i class="fa-solid fa-upload mr-1"></i>
-                                                Subir PDF(s)
-                                            </SecondaryButton>
-                                        </template>
-                                    </div>
+                        <p v-if="!fiscalPairs.length" class="text-xs text-gray-500 dark:text-gray-400">
+                            Aún no hay folios de pre-factura registrados.
+                        </p>
 
-                                    <ul v-if="invoicePdfs.length" class="mt-2 space-y-1">
-                                        <li v-for="file in invoicePdfs" :key="file.id" class="flex items-center justify-between gap-2">
-                                            <a :href="file.original_url" target="_blank"
-                                                class="text-xs text-blue-600 dark:text-blue-400 hover:underline truncate"
-                                                :title="file.file_name">
-                                                <i class="fa-regular fa-file-pdf mr-1"></i>{{ file.file_name }}
-                                            </a>
-                                            <div class="flex items-center gap-2 shrink-0">
-                                                <el-tooltip content="Descargar" placement="top">
-                                                    <a :href="route('sales.invoice-files.download-file', [sale.id, file.id])"
-                                                        class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
-                                                        <i class="fa-solid fa-download text-xs"></i>
-                                                    </a>
-                                                </el-tooltip>
-                                                <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar archivo"
-                                                    class="text-gray-400 hover:text-red-500" @click="deleteInvoiceFile(file)">
-                                                    <i class="fa-solid fa-trash-can text-xs"></i>
-                                                </button>
-                                            </div>
-                                        </li>
-                                    </ul>
+                        <!-- Cada fila compara la pre-factura con su factura timbrada -->
+                        <div v-for="(pair, index) in fiscalPairs" :key="'fiscal-pair-' + index"
+                            class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                            <!-- Columna izquierda: pre-factura -->
+                            <div v-if="pair.preInvoice" class="rounded-lg border p-3 transition-colors"
+                                :class="preInvoiceCardClass(pair.preInvoice)">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                    <span class="text-sm font-bold uppercase text-gray-800 dark:text-gray-100">Pre-factura {{ pair.preInvoice.folio }}</span>
+                                    <el-tag size="small" :type="documentStatusType(pair.preInvoice.status)" effect="plain">{{ documentStatusLabel(pair.preInvoice.status) }}</el-tag>
                                 </div>
 
-                                <!-- XML -->
-                                <div class="rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-slate-700/40 px-3 py-2">
-                                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                                        <div class="flex items-center gap-2 min-w-0">
-                                            <i :class="invoiceXmls.length ? 'fa-solid fa-circle-check text-emerald-500' : 'fa-regular fa-circle text-gray-300 dark:text-gray-600'"></i>
-                                            <span class="text-xs font-bold uppercase text-gray-700 dark:text-gray-300">XML</span>
-                                            <span class="text-xs text-gray-500 dark:text-gray-400">
-                                                {{ invoiceXmls.length ? `${invoiceXmls.length} archivo(s)` : 'Sin archivo' }}
-                                            </span>
-                                        </div>
-                                        <template v-if="canUploadInvoiceFiles">
-                                            <input ref="invoiceXmlInput" type="file" multiple accept=".xml,text/xml,application/xml" class="hidden"
-                                                @change="uploadInvoiceFile('xml', $event)" />
-                                            <SecondaryButton class="!text-xs" :disabled="uploadingInvoiceFile === 'xml'" @click="$refs.invoiceXmlInput.click()">
-                                                <i class="fa-solid fa-upload mr-1"></i>
-                                                Subir XML(s)
+                                <template v-for="kind in ['pdf', 'xml']" :key="'pre-' + pair.preInvoice.id + '-' + kind">
+                                    <div class="rounded border border-gray-200 dark:border-gray-600 px-2 py-1.5 mb-1 last:mb-0">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <div class="flex items-center gap-2 min-w-0">
+                                                <i :class="filesForDocument(pair.preInvoice, kind).length ? 'fa-solid fa-circle-check text-emerald-500' : 'fa-regular fa-circle text-gray-300 dark:text-gray-600'"></i>
+                                                <span class="text-[11px] font-bold uppercase text-gray-700 dark:text-gray-300">{{ kind === 'pdf' ? 'PDF' : 'XML' }}</span>
+                                                <span class="text-[11px] text-gray-500 dark:text-gray-400">
+                                                    {{ filesForDocument(pair.preInvoice, kind).length ? `${filesForDocument(pair.preInvoice, kind).length} archivo(s)` : 'Sin archivo' }}
+                                                </span>
+                                            </div>
+                                            <SecondaryButton v-if="canUploadInvoiceFiles" class="!text-xs"
+                                                :disabled="uploadingInvoiceFile === (pair.preInvoice.type + '-' + pair.preInvoice.id + '-' + kind)"
+                                                @click="pickUpload(pair.preInvoice, kind)">
+                                                <i class="fa-solid fa-upload mr-1"></i> Subir {{ kind === 'pdf' ? 'PDF(s)' : 'XML(s)' }}
                                             </SecondaryButton>
-                                        </template>
-                                    </div>
-
-                                    <ul v-if="invoiceXmls.length" class="mt-2 space-y-1">
-                                        <li v-for="file in invoiceXmls" :key="file.id" class="flex items-center justify-between gap-2">
-                                            <a :href="file.original_url" target="_blank"
-                                                class="text-xs text-blue-600 dark:text-blue-400 hover:underline truncate"
-                                                :title="file.file_name">
-                                                <i class="fa-regular fa-file-code mr-1"></i>{{ file.file_name }}
-                                            </a>
-                                            <div class="flex items-center gap-2 shrink-0">
-                                                <el-tooltip content="Descargar" placement="top">
+                                        </div>
+                                        <ul v-if="filesForDocument(pair.preInvoice, kind).length" class="mt-1 space-y-1">
+                                            <li v-for="file in filesForDocument(pair.preInvoice, kind)" :key="file.id" class="flex items-center justify-between gap-2">
+                                                <a :href="file.original_url" target="_blank"
+                                                    class="text-xs text-blue-600 dark:text-blue-400 hover:underline truncate"
+                                                    :title="file.file_name">
+                                                    <i :class="kind === 'pdf' ? 'fa-regular fa-file-pdf' : 'fa-regular fa-file-code'" class="mr-1"></i>{{ file.file_name }}
+                                                </a>
+                                                <div class="flex items-center gap-2 shrink-0">
                                                     <a :href="route('sales.invoice-files.download-file', [sale.id, file.id])"
-                                                        class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
+                                                        class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400" title="Descargar">
                                                         <i class="fa-solid fa-download text-xs"></i>
                                                     </a>
-                                                </el-tooltip>
-                                                <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar archivo"
-                                                    class="text-gray-400 hover:text-red-500" @click="deleteInvoiceFile(file)">
-                                                    <i class="fa-solid fa-trash-can text-xs"></i>
-                                                </button>
-                                            </div>
-                                        </li>
-                                    </ul>
+                                                    <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar archivo"
+                                                        class="text-gray-400 hover:text-red-500" @click="deleteInvoiceFile(file)">
+                                                        <i class="fa-solid fa-trash-can text-xs"></i>
+                                                    </button>
+                                                </div>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </template>
+
+                                <!-- Solicitud de cambios: solo se muestra la información, sin acciones -->
+                                <div v-if="pair.preInvoice.status === 'Cambios solicitados'"
+                                    class="mt-2 rounded border border-amber-300 dark:border-amber-500/60 bg-amber-100/70 dark:bg-amber-900/30 p-2 text-[11px] text-amber-800 dark:text-amber-200 space-y-1">
+                                    <p><span class="font-bold uppercase">Motivo del cambio:</span> {{ pair.preInvoice.review_reason || 'Sin motivo registrado' }}</p>
+                                    <p>Solicitado por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}</p>
+                                    <div v-if="evidenceForDocument(pair.preInvoice).length" class="pt-1">
+                                        <span class="font-bold uppercase">Evidencia:</span>
+                                        <div class="flex flex-wrap gap-2 mt-1">
+                                            <el-image
+                                                v-for="file in evidenceForDocument(pair.preInvoice)"
+                                                :key="file.id"
+                                                :src="file.original_url"
+                                                :preview-src-list="evidenceForDocument(pair.preInvoice).map((item) => item.original_url)"
+                                                :initial-index="evidenceForDocument(pair.preInvoice).findIndex((item) => item.id === file.id)"
+                                                :preview-teleported="true"
+                                                fit="cover"
+                                                class="size-16 rounded border border-amber-300 dark:border-amber-700 cursor-pointer"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                                <p v-else-if="pair.preInvoice.status === 'Aceptada'" class="text-[11px] text-blue-700 dark:text-blue-300 mt-2">
+                                    Aceptada por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}.
+                                </p>
+                                <p v-else-if="pair.preInvoice.status === 'Timbrado solicitado'" class="text-[11px] text-emerald-700 dark:text-emerald-300 mt-2">
+                                    Timbrado solicitado por {{ pair.preInvoice.stamping_requested_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.stamping_requested_at) }}.
+                                </p>
+
+                                <div v-if="preInvoiceActionsVisible(pair.preInvoice)" class="flex flex-wrap gap-2 mt-2">
+                                    <el-button v-if="!pair.preInvoice.status" size="small" type="success"
+                                        :loading="reviewingPreInvoice" @click="acceptPreInvoice(pair.preInvoice)">
+                                        <i class="fa-solid fa-circle-check mr-1"></i> Pre-factura aceptada
+                                    </el-button>
+                                    <el-button size="small" type="warning"
+                                        :loading="reviewingPreInvoice" @click="openReviewDialog(pair.preInvoice)">
+                                        <i class="fa-solid fa-pen-to-square mr-1"></i> Solicitar cambios
+                                    </el-button>
+                                    <el-button v-if="pair.preInvoice.status === 'Aceptada'" size="small" type="primary"
+                                        :loading="reviewingPreInvoice" @click="requestStamping(pair.preInvoice)">
+                                        <i class="fa-solid fa-stamp mr-1"></i> Solicitar timbrado
+                                    </el-button>
                                 </div>
                             </div>
 
-                            <p v-if="!canUploadInvoiceFiles" class="text-xs text-gray-500 dark:text-gray-400 mt-3">
-                                <i class="fa-solid fa-lock mr-1"></i>
-                                <template v-if="!invoiceFiles.length">
-                                    Aún no hay archivos de factura cargados. Solo el personal encargado de facturas puede subirla.
+                            <div v-else class="rounded-lg border border-dashed border-gray-300 dark:border-slate-600 p-3 text-xs text-gray-500 dark:text-gray-400 flex items-center justify-center">
+                                Sin pre-factura registrada
+                            </div>
+
+                            <!-- Columna derecha: factura timbrada correspondiente -->
+                            <div v-if="pair.invoice" class="rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-slate-700/40 p-3">
+                                <div class="flex items-center gap-2 mb-2">
+                                    <span class="text-sm font-bold uppercase text-gray-800 dark:text-gray-100">Factura {{ pair.invoice.folio }}</span>
+                                </div>
+
+                                <template v-for="kind in ['pdf', 'xml']" :key="'invoice-' + pair.invoice.id + '-' + kind">
+                                    <div class="rounded border border-gray-200 dark:border-gray-600 px-2 py-1.5 mb-1 last:mb-0">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <div class="flex items-center gap-2 min-w-0">
+                                                <i :class="filesForDocument(pair.invoice, kind).length ? 'fa-solid fa-circle-check text-emerald-500' : 'fa-regular fa-circle text-gray-300 dark:text-gray-600'"></i>
+                                                <span class="text-[11px] font-bold uppercase text-gray-700 dark:text-gray-300">{{ kind === 'pdf' ? 'PDF' : 'XML' }}</span>
+                                                <span class="text-[11px] text-gray-500 dark:text-gray-400">
+                                                    {{ filesForDocument(pair.invoice, kind).length ? `${filesForDocument(pair.invoice, kind).length} archivo(s)` : 'Sin archivo' }}
+                                                </span>
+                                            </div>
+                                            <SecondaryButton v-if="canUploadInvoiceFiles" class="!text-xs"
+                                                :disabled="uploadingInvoiceFile === (pair.invoice.type + '-' + pair.invoice.id + '-' + kind)"
+                                                @click="pickUpload(pair.invoice, kind)">
+                                                <i class="fa-solid fa-upload mr-1"></i> Subir {{ kind === 'pdf' ? 'PDF(s)' : 'XML(s)' }}
+                                            </SecondaryButton>
+                                        </div>
+                                        <ul v-if="filesForDocument(pair.invoice, kind).length" class="mt-1 space-y-1">
+                                            <li v-for="file in filesForDocument(pair.invoice, kind)" :key="file.id" class="flex items-center justify-between gap-2">
+                                                <a :href="file.original_url" target="_blank"
+                                                    class="text-xs text-blue-600 dark:text-blue-400 hover:underline truncate"
+                                                    :title="file.file_name">
+                                                    <i :class="kind === 'pdf' ? 'fa-regular fa-file-pdf' : 'fa-regular fa-file-code'" class="mr-1"></i>{{ file.file_name }}
+                                                </a>
+                                                <div class="flex items-center gap-2 shrink-0">
+                                                    <a :href="route('sales.invoice-files.download-file', [sale.id, file.id])"
+                                                        class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400" title="Descargar">
+                                                        <i class="fa-solid fa-download text-xs"></i>
+                                                    </a>
+                                                    <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar archivo"
+                                                        class="text-gray-400 hover:text-red-500" @click="deleteInvoiceFile(file)">
+                                                        <i class="fa-solid fa-trash-can text-xs"></i>
+                                                    </button>
+                                                </div>
+                                            </li>
+                                        </ul>
+                                    </div>
                                 </template>
-                                <template v-else>
-                                    Solo el personal encargado de facturas puede subir o eliminar estos archivos.
-                                </template>
-                            </p>
-                            <p v-else class="text-xs text-gray-500 dark:text-gray-400 mt-3">
-                                <i class="fa-solid fa-circle-info mr-1"></i>
-                                Una orden puede tener varias facturas: sube todos los PDF y XML que necesites.
-                            </p>
+                            </div>
+
+                            <div v-else class="rounded-lg border border-dashed border-gray-300 dark:border-slate-600 p-3 text-xs text-gray-500 dark:text-gray-400 flex flex-col items-center justify-center text-center gap-1">
+                                <i class="fa-solid fa-file-circle-xmark text-lg"></i>
+                                No existe una factura timbrada aún
+                            </div>
                         </div>
+
+                        <!-- Archivos anteriores sin folio asignado -->
+                        <div v-if="unassignedPreInvoicePdfs.length || unassignedPreInvoiceXmls.length || unassignedInvoicePdfs.length || unassignedInvoiceXmls.length"
+                            class="rounded-lg border border-dashed border-gray-300 dark:border-slate-600 p-2">
+                            <span class="text-[11px] font-bold uppercase text-gray-500">Archivos sin folio asignado</span>
+                            <ul class="mt-1 space-y-1">
+                                <li v-for="file in [...unassignedPreInvoicePdfs, ...unassignedPreInvoiceXmls, ...unassignedInvoicePdfs, ...unassignedInvoiceXmls]" :key="file.id"
+                                    class="flex items-center justify-between gap-2">
+                                    <a :href="file.original_url" target="_blank"
+                                        class="text-xs text-blue-600 dark:text-blue-400 hover:underline truncate">
+                                        {{ file.file_name }}
+                                    </a>
+                                    <div class="flex items-center gap-2 shrink-0">
+                                        <a :href="route('sales.invoice-files.download-file', [sale.id, file.id])"
+                                            class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400" title="Descargar">
+                                            <i class="fa-solid fa-download text-xs"></i>
+                                        </a>
+                                        <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar archivo"
+                                            class="text-gray-400 hover:text-red-500" @click="deleteInvoiceFile(file)">
+                                            <i class="fa-solid fa-trash-can text-xs"></i>
+                                        </button>
+                                    </div>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <p class="text-xs text-gray-500 dark:text-gray-400">
+                            <i class="fa-solid fa-circle-info mr-1"></i>
+                            El vendedor puede descargar la pre-factura enviada al cliente desde esta sección.
+                        </p>
+                        <p v-if="!canUploadInvoiceFiles" class="text-xs text-gray-500 dark:text-gray-400">
+                            <i class="fa-solid fa-lock mr-1"></i>
+                            Solo el personal encargado de facturas puede subir o eliminar estos archivos.
+                        </p>
                     </div>
 
                     <!-- TAB 4: EVIDENCIAS DE LOS ENVÍOS -->
                     <div v-if="activeTab === 'evidence'" class="space-y-4 max-h-[65vh] overflow-auto">
                         <div v-if="!sale.shipments?.length" class="text-center text-gray-500 dark:text-gray-400 py-10">
                             <i class="fa-solid fa-camera-retro text-3xl mb-3 opacity-50"></i>
-                            <p>Esta órden no tiene envíos registrados, por lo que aún no hay evidencias.</p>
+                            <p>Esta órden no tiene envíos registrados, por lo que aún no hay evidencias de envío.</p>
                         </div>
 
                         <div v-for="(shipment, index) in sale.shipments" :key="shipment.id"
@@ -716,6 +806,11 @@
                                                 <i v-else class="fa-regular fa-file-pdf text-2xl text-red-500 mb-1"></i>
                                                 <span class="text-[10px] text-gray-600 dark:text-gray-400 truncate w-full" :title="file.file_name">{{ file.file_name }}</span>
                                             </a>
+                                            <a :href="route('sales.media.download', [sale.id, file.id])"
+                                                class="absolute bottom-1 right-1 z-10 bg-white/90 dark:bg-slate-800/90 text-gray-500 hover:text-emerald-600 dark:text-gray-400 dark:hover:text-emerald-400 rounded-full w-6 h-6 flex items-center justify-center shadow border border-gray-200 dark:border-slate-600"
+                                                title="Descargar archivo">
+                                                <i class="fa-solid fa-download text-[10px]"></i>
+                                            </a>
                                         </div>
                                     </div>
                                     <div v-else class="flex items-center justify-center py-4 border border-dashed border-gray-300 dark:border-gray-600 rounded">
@@ -724,6 +819,124 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Testigos de producción (se suben desde los detalles de producción) -->
+                        <div class="bg-gray-50 dark:bg-slate-700/50 rounded-lg p-4 border border-gray-200 dark:border-gray-600">
+                            <div class="flex flex-wrap justify-between items-center gap-2 border-b dark:border-gray-600 pb-2 mb-3">
+                                <span class="font-bold text-gray-800 dark:text-gray-100 text-sm flex items-center gap-2">
+                                    <i class="fa-solid fa-camera-retro text-gray-400"></i> Testigos de producción
+                                    <span class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/40 px-1.5 py-0.5 rounded-full">
+                                        {{ testigosLoaded }}/{{ testigoBoxes.length }}
+                                    </span>
+                                </span>
+                                <span class="text-[11px] text-gray-500 dark:text-gray-400">
+                                    Se suben desde los detalles de producción.
+                                </span>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div v-for="box in testigoBoxes" :key="box.type"
+                                    class="border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-white dark:bg-slate-800/60">
+                                    <div class="flex items-start justify-between gap-2 mb-1">
+                                        <div>
+                                            <p class="text-xs font-bold uppercase text-gray-700 dark:text-gray-300">
+                                                <i :class="box.icon" class="mr-1 text-gray-400"></i> {{ box.title }}
+                                            </p>
+                                            <p class="text-[10px] text-gray-400 dark:text-gray-500">{{ box.hint }}</p>
+                                        </div>
+                                        <label v-if="canManageTestigos"
+                                            :class="uploadingTestigo === box.type ? 'pointer-events-none opacity-50' : 'cursor-pointer'"
+                                            class="text-[11px] bg-blue-100 text-blue-700 font-semibold px-2 py-1 rounded hover:bg-blue-200 dark:bg-blue-900/50 dark:text-blue-300 transition-colors whitespace-nowrap">
+                                            <i class="fa-solid fa-plus mr-1"></i>
+                                            {{ testigoMedia(box.collection).length ? 'Reemplazar' : 'Añadir' }}
+                                            <input type="file" class="hidden" accept="image/*"
+                                                @change="uploadTestigo(box, $event)" />
+                                        </label>
+                                    </div>
+
+                                    <div v-if="testigoMedia(box.collection).length" class="relative group">
+                                        <button type="button" title="Eliminar testigo"
+                                            v-if="canManageTestigos"
+                                            class="absolute -top-1 -right-1 z-10 bg-red-500 text-white rounded-full w-5 h-5 text-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow-md hover:bg-red-600"
+                                            @click="deleteTestigo(testigoMedia(box.collection)[0])">✕</button>
+                                        <el-image
+                                            :src="testigoMedia(box.collection)[0].original_url"
+                                            :preview-src-list="[testigoMedia(box.collection)[0].original_url]"
+                                            :preview-teleported="true"
+                                            fit="cover"
+                                            class="w-full h-24 rounded border border-gray-200 dark:border-slate-700 cursor-pointer"
+                                        />
+                                        <a :href="route('sales.media.download', [sale.id, testigoMedia(box.collection)[0].id])"
+                                            class="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-gray-500 hover:text-emerald-600 dark:text-gray-400 dark:hover:text-emerald-400">
+                                            <i class="fa-solid fa-download"></i> Descargar
+                                        </a>
+                                    </div>
+                                    <div v-else class="flex items-center justify-center h-24 border border-dashed border-gray-300 dark:border-gray-600 rounded">
+                                        <p class="text-[11px] text-gray-400 italic">Sin testigo</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB 5: HISTORIAL DE ACCIONES -->
+                    <div v-if="activeTab === 'history'" class="max-h-[65vh] overflow-auto pr-1">
+                        <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+                            <div>
+                                <h4 class="text-sm font-bold text-gray-800 dark:text-gray-100">
+                                    <i class="fa-solid fa-clock-rotate-left mr-1 text-sky-500"></i> Historial de la orden
+                                </h4>
+                                <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                                    Todas las acciones registradas con fecha, hora y usuario.
+                                </p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button type="button"
+                                    class="text-[11px] font-semibold px-2.5 py-1 rounded bg-gray-100 hover:bg-gray-200 dark:bg-slate-700 dark:hover:bg-slate-600 transition-colors"
+                                    @click="timelineSort = timelineSort === 'desc' ? 'asc' : 'desc'">
+                                    <i class="fa-solid mr-1" :class="timelineSort === 'desc' ? 'fa-arrow-down-wide-short' : 'fa-arrow-up-wide-short'"></i>
+                                    {{ timelineSort === 'desc' ? 'Más recientes' : 'Más antiguas' }}
+                                </button>
+                                <button type="button"
+                                    class="text-[11px] font-semibold px-2.5 py-1 rounded bg-gray-100 hover:bg-gray-200 dark:bg-slate-700 dark:hover:bg-slate-600 transition-colors"
+                                    :disabled="timelineLoading"
+                                    @click="loadTimeline(true)">
+                                    <i class="fa-solid fa-rotate mr-1" :class="{ 'fa-spin': timelineLoading }"></i> Actualizar
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-if="timelineLoading && !timelineEvents.length" class="text-center py-10 text-gray-400">
+                            <i class="fa-solid fa-spinner fa-spin text-2xl mb-2"></i>
+                            <p class="text-xs">Cargando historial...</p>
+                        </div>
+
+                        <div v-else-if="!timelineEvents.length" class="text-center py-10 text-gray-500 dark:text-gray-400">
+                            <i class="fa-regular fa-clock text-3xl mb-3 opacity-50"></i>
+                            <p class="text-xs">Aún no hay acciones registradas para esta orden.</p>
+                        </div>
+
+                        <ol v-else class="relative border-l border-gray-200 dark:border-slate-700 ml-3 space-y-3">
+                            <li v-for="event in sortedTimelineEvents" :key="event.id" class="relative ml-5">
+                                <span class="absolute -left-[31px] top-0 flex size-6 items-center justify-center rounded-full ring-4 ring-white dark:ring-slate-800"
+                                    :class="timelineColor(event.type)">
+                                    <i class="text-[10px]" :class="timelineIcon(event.type)"></i>
+                                </span>
+
+                                <div class="flex flex-wrap items-start justify-between gap-1">
+                                    <p class="text-xs font-semibold text-gray-800 dark:text-gray-100">{{ event.title }}</p>
+                                    <span class="text-[10px] text-gray-400 dark:text-gray-500 whitespace-nowrap">
+                                        {{ formatDateTime(event.created_at) }}
+                                    </span>
+                                </div>
+                                <p v-if="event.description" class="text-[11px] text-gray-600 dark:text-gray-400 mt-0.5">
+                                    {{ event.description }}
+                                </p>
+                                <p class="text-[10px] text-gray-500 dark:text-gray-500 mt-0.5">
+                                    <i class="fa-regular fa-user mr-1"></i>{{ event.user || 'Sistema' }}
+                                </p>
+                            </li>
+                        </ol>
                     </div>
 
                 </div>
@@ -878,6 +1091,51 @@
             </template>
         </ConfirmationModal>
 
+        <!-- Modal: solicitud de cambios a la pre-factura -->
+        <el-dialog v-model="reviewDialog.visible" :title="reviewDialog.title" width="500px" append-to-body>
+            <div class="space-y-4">
+                <p class="text-xs text-gray-600 dark:text-gray-400">
+                    La solicitud se enviará al área de facturación con la justificación y la evidencia adjunta.
+                </p>
+
+                <div>
+                    <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">
+                        Justificación / cambios solicitados <span class="text-red-500">*</span>
+                    </label>
+                    <el-input
+                        v-model="reviewReason"
+                        type="textarea"
+                        :rows="3"
+                        maxlength="1000"
+                        show-word-limit
+                        placeholder="Describe los cambios que solicita el cliente..."
+                    />
+                </div>
+
+                <div>
+                    <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">
+                        Evidencia fotográfica <span class="text-red-500">*</span>
+                    </label>
+                    <input ref="reviewEvidenceInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden"
+                        @change="onReviewEvidenceChange" />
+                    <el-button size="small" @click="$refs.reviewEvidenceInput.click()">
+                        <i class="fa-solid fa-camera mr-1"></i> Adjuntar imagen
+                    </el-button>
+                    <span v-if="reviewEvidence" class="text-xs text-gray-500 dark:text-gray-400 ml-2">{{ reviewEvidence.name }}</span>
+                    <div v-if="reviewEvidencePreview" class="mt-2">
+                        <img :src="reviewEvidencePreview" alt="Evidencia" class="max-h-40 rounded border border-gray-200 dark:border-slate-700" />
+                    </div>
+                </div>
+            </div>
+
+            <template #footer>
+                <el-button @click="reviewDialog.visible = false">Cancelar</el-button>
+                <el-button type="warning" :loading="reviewingPreInvoice" @click="submitReview">
+                    Enviar solicitud
+                </el-button>
+            </template>
+        </el-dialog>
+
         <!-- Modal: la orden autorizada no se puede editar -->
         <AuthorizedOrderLockedModal
             :show="showEditBlockedModal"
@@ -958,7 +1216,28 @@ export default {
             sampleStatusSteps: ['Autorizado', 'Enviado', 'Devuelto', 'Aprobado', 'Completado'],
 
             activeTab: 'products',
+            // Historial de acciones de la orden (se carga al abrir la pestaña)
+            timelineEvents: [],
+            timelineLoading: false,
+            timelineLoaded: false,
+            timelineSort: 'desc',
             uploadingInvoiceFile: null,
+            uploadingTestigo: null,
+            pendingUpload: {
+                documentId: null,
+                kind: 'pdf',
+                invoiceKind: 'invoice',
+            },
+            reviewDialog: {
+                visible: false,
+                title: '',
+            },
+            reviewDocumentId: null,
+            reviewDocumentFolio: '',
+            reviewReason: '',
+            reviewEvidence: null,
+            reviewEvidencePreview: null,
+            reviewingPreInvoice: false,
             uploadingEvidence: null,
             showExchangeModal: false,
             evidencePreviews: [], 
@@ -1017,16 +1296,76 @@ export default {
         oceMediaFiles() {
             return (this.sale.media || []).filter(m => m.collection_name === 'oce_media');
         },
-        // Archivos de la factura: una orden puede facturarse en más de una factura,
-        // por lo que cada colección puede contener varios archivos.
-        invoicePdfs() {
-            return (this.sale.media || []).filter(m => m.collection_name === 'invoice_pdf');
+        invoiceDocuments() {
+            return this.sale?.invoice_documents || [];
         },
-        invoiceXmls() {
-            return (this.sale.media || []).filter(m => m.collection_name === 'invoice_xml');
+        preInvoiceDocuments() {
+            return this.invoiceDocuments.filter(d => d.type === 'pre_invoice');
         },
-        invoiceFiles() {
-            return [...this.invoicePdfs, ...this.invoiceXmls];
+        stampedInvoiceDocuments() {
+            return this.invoiceDocuments.filter(d => d.type === 'invoice');
+        },
+        // Empareja cada pre-factura con su factura timbrada en el orden en que se
+        // registraron los folios; si falta alguna factura se muestra el aviso.
+        fiscalPairs() {
+            const preInvoices = [...this.preInvoiceDocuments].sort((a, b) => a.id - b.id);
+            const invoices = [...this.stampedInvoiceDocuments].sort((a, b) => a.id - b.id);
+            const used = new Set();
+
+            const pairs = preInvoices.map((preInvoice) => {
+                let invoice = invoices.find((doc) => doc.pre_invoice_document_id === preInvoice.id);
+
+                // Compatibilidad: las facturas sin vínculo se emparejan por orden.
+                if (!invoice) {
+                    invoice = invoices.find((doc) => !doc.pre_invoice_document_id && !doc.is_independent && !used.has(doc.id));
+                }
+
+                if (invoice) used.add(invoice.id);
+
+                return { preInvoice, invoice: invoice ?? null };
+            });
+
+            invoices
+                .filter((doc) => !used.has(doc.id))
+                .forEach((invoice) => pairs.push({ preInvoice: null, invoice }));
+
+            return pairs;
+        },
+        unassignedMedia() {
+            return (this.sale.media || []).filter(file => !file.custom_properties?.folio);
+        },
+        unassignedPreInvoicePdfs() {
+            return this.unassignedMedia.filter(m => m.collection_name === 'pre_invoice_pdf');
+        },
+        unassignedPreInvoiceXmls() {
+            return this.unassignedMedia.filter(m => m.collection_name === 'pre_invoice_xml');
+        },
+        unassignedInvoicePdfs() {
+            return this.unassignedMedia.filter(m => m.collection_name === 'invoice_pdf');
+        },
+        unassignedInvoiceXmls() {
+            return this.unassignedMedia.filter(m => m.collection_name === 'invoice_xml');
+        },
+        invoiceFileCount() {
+            return (this.sale.media || []).filter((m) => [
+                'invoice_pdf', 'invoice_xml', 'pre_invoice_pdf', 'pre_invoice_xml',
+            ].includes(m.collection_name)).length;
+        },
+        // Las solicitudes las registra el vendedor dueño de la orden.
+        canReviewPreInvoice() {
+            const user = this.$page.props.auth.user;
+            const permissions = user?.permissions ?? [];
+
+            return Number(this.sale.user_id) === Number(user?.id)
+                || permissions.includes('Editar ordenes de venta')
+                || permissions.includes('Ver todas las ventas');
+        },
+        // Una vez timbrada y con el archivo de factura cargado, ya no se permiten cambios.
+        isInvoiceCompleted() {
+            return this.stampedInvoiceDocuments.some((document) =>
+                this.filesForDocument(document, 'pdf').length > 0
+                || this.filesForDocument(document, 'xml').length > 0
+            );
         },
         // Evidencias de los envíos: una imagen para la salida de mercancía y otra para el recibido.
         evidenceBoxes() {
@@ -1045,19 +1384,71 @@ export default {
                 },
             ];
         },
-        // Evidencias cargadas vs esperadas: una por recuadro (salida y recibido) en cada parcialidad.
+        // Testigos de producción que se suben desde los detalles de producción.
+        testigoBoxes() {
+            return [
+                {
+                    type: 'product',
+                    collection: 'production_testigo_product',
+                    title: 'Imagen del producto',
+                    hint: 'Producto terminado',
+                    icon: 'fa-solid fa-gem',
+                },
+                {
+                    type: 'packaging',
+                    collection: 'production_testigo_packaging',
+                    title: 'Producto empacado',
+                    hint: 'Caja abierta',
+                    icon: 'fa-solid fa-box-open',
+                },
+                {
+                    type: 'folio',
+                    collection: 'production_testigo_folio',
+                    title: 'Folio de producción',
+                    hint: 'Etiqueta o folio visible',
+                    icon: 'fa-solid fa-barcode',
+                },
+            ];
+        },
+        testigosLoaded() {
+            return this.testigoBoxes.filter((box) => this.testigoMedia(box.collection).length > 0).length;
+        },
+        canManageTestigos() {
+            const user = this.$page.props.auth.user;
+            const permissions = user?.permissions ?? [];
+
+            return Number(this.sale.user_id) === Number(user?.id)
+                || permissions.includes('Editar ordenes de venta')
+                || permissions.includes('Ver todas las ventas')
+                || ['Jefe de producción', 'Super Administrador', 'Samuel', 'Asistente de director'].includes(user?.role);
+        },
+        sortedTimelineEvents() {
+            const direction = this.timelineSort === 'asc' ? 1 : -1;
+
+            return [...this.timelineEvents].sort((a, b) => {
+                const aTime = new Date(a.created_at).getTime();
+                const bTime = new Date(b.created_at).getTime();
+
+                return (aTime - bTime) * direction;
+            });
+        },
+        // Evidencias cargadas vs esperadas: salida, recibido y los 3 testigos (x/5).
         evidenceLoaded() {
-            return (this.sale.shipments || []).reduce(
-                (total, shipment) => total + this.evidenceLoadedFor(shipment),
-                0
-            );
+            const shipmentBoxesLoaded = this.evidenceBoxes.filter((box) =>
+                (this.sale.shipments || []).some((shipment) => this.shipmentEvidence(shipment, box.type).length > 0)
+            ).length;
+
+            return shipmentBoxesLoaded + this.testigosLoaded;
         },
         evidenceExpected() {
-            return (this.sale.shipments?.length ?? 0) * this.evidenceBoxes.length;
+            return this.evidenceBoxes.length + this.testigoBoxes.length;
         },
         // Solo el personal con el permiso "Crear facturas" puede subir estos archivos
         canUploadInvoiceFiles() {
             return this.$page.props.auth.user?.permissions?.includes('Crear facturas') ?? false;
+        },
+        allowMultipleInvoiceFiles() {
+            return this.$page.props.settings?.allow_multiple_invoice_files ?? true;
         },
         fiscalBusinessName() {
             const branch = this.sale.branch;
@@ -1081,10 +1472,88 @@ export default {
         formattedDate() {
             if (!this.sale.created_at) return 'N/A';
             const date = new Date(this.sale.created_at);
-            return format(date, "d 'de' MMMM, yyyy", { locale: es });
+            return format(date, "d 'de' MMMM, yyyy 'a las' HH:mm", { locale: es });
         }
     },
     methods: {
+        // Pestañas válidas del panel derecho de la orden.
+        isKnownTab(tab) {
+            return ['products', 'exchanges', 'fiscal', 'evidence', 'history'].includes(tab);
+        },
+        restoreActiveTab() {
+            const tab = new URLSearchParams(window.location.search).get('tab');
+
+            if (this.isKnownTab(tab)) {
+                this.activeTab = tab;
+
+                if (tab === 'history') {
+                    this.loadTimeline(true);
+                }
+            }
+        },
+        // Mantiene la pestaña activa en la URL para que se conserve al refrescar.
+        setActiveTab(tab) {
+            if (!this.isKnownTab(tab)) return;
+
+            this.activeTab = tab;
+
+            if (tab === 'history') {
+                this.loadTimeline(true);
+            }
+
+            const url = new URL(window.location.href);
+            if (tab === 'products') {
+                url.searchParams.delete('tab');
+            } else {
+                url.searchParams.set('tab', tab);
+            }
+            window.history.replaceState(window.history.state, '', url.toString());
+        },
+        async loadTimeline(force = false) {
+            if (this.timelineLoading || (this.timelineLoaded && !force)) return;
+
+            this.timelineLoading = true;
+
+            try {
+                const { data } = await axios.get(route('sales.timeline', this.sale.id));
+                this.timelineEvents = data.events || [];
+                this.timelineLoaded = true;
+            } catch (error) {
+                ElMessage.error('No se pudo cargar el historial de la orden.');
+            } finally {
+                this.timelineLoading = false;
+            }
+        },
+        timelineIcon(type) {
+            const icons = {
+                sale: 'fa-solid fa-file-circle-plus',
+                production: 'fa-solid fa-industry',
+                billing: 'fa-solid fa-file-invoice-dollar',
+                files: 'fa-solid fa-paperclip',
+                shipment: 'fa-solid fa-truck-fast',
+                evidence: 'fa-solid fa-camera',
+                review: 'fa-solid fa-clipboard-check',
+                change: 'fa-solid fa-rotate',
+                warning: 'fa-solid fa-triangle-exclamation',
+            };
+
+            return icons[type] ?? 'fa-solid fa-circle-info';
+        },
+        timelineColor(type) {
+            const colors = {
+                sale: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/50 dark:text-indigo-300',
+                production: 'bg-amber-100 text-amber-600 dark:bg-amber-900/50 dark:text-amber-300',
+                billing: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/50 dark:text-emerald-300',
+                files: 'bg-blue-100 text-blue-600 dark:bg-blue-900/50 dark:text-blue-300',
+                shipment: 'bg-purple-100 text-purple-600 dark:bg-purple-900/50 dark:text-purple-300',
+                evidence: 'bg-rose-100 text-rose-600 dark:bg-rose-900/50 dark:text-rose-300',
+                review: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/50 dark:text-cyan-300',
+                change: 'bg-orange-100 text-orange-600 dark:bg-orange-900/50 dark:text-orange-300',
+                warning: 'bg-red-100 text-red-600 dark:bg-red-900/50 dark:text-red-300',
+            };
+
+            return colors[type] ?? 'bg-gray-100 text-gray-500 dark:bg-slate-700 dark:text-gray-300';
+        },
         // Color de la etiqueta de estatus (incluye los estatus del seguimiento de muestra)
         statusTagType(status) {
             const statusMap = {
@@ -1189,24 +1658,199 @@ export default {
         triggerOceInput() {
             this.$refs.oceInput?.click();
         },
+        pickUpload(document, kind) {
+            if (!this.canUploadInvoiceFiles) return;
+
+            this.pendingUpload = {
+                documentId: document.id,
+                kind,
+                invoiceKind: document.type,
+            };
+
+            const input = kind === 'pdf' ? this.$refs.pdfUploadInput : this.$refs.xmlUploadInput;
+            input?.click();
+        },
+        onUploadSelection(event) {
+            const { documentId, kind, invoiceKind } = this.pendingUpload;
+
+            this.uploadInvoiceFile(kind, event, invoiceKind, documentId);
+        },
         /**
-         * Sube una o varias facturas (PDF o XML) desde la pestaña de Información Fiscal.
+         * Sube una o varias facturas o pre-facturas (PDF o XML) desde la pestaña de
+         * Información Fiscal, vinculadas al folio seleccionado.
          */
-        uploadInvoiceFile(kind, event) {
+        uploadInvoiceFile(kind, event, invoiceKind = 'invoice', documentId = null) {
             const files = Array.from(event.target.files || []);
             if (!files.length) return;
 
-            const field = kind === 'pdf' ? 'invoice_pdf' : 'invoice_xml';
-            this.uploadingInvoiceFile = kind;
+            const prefix = invoiceKind === 'pre_invoice' ? 'pre_invoice_' : 'invoice_';
+            const field = prefix + (kind === 'pdf' ? 'pdf' : 'xml');
+            this.uploadingInvoiceFile = `${invoiceKind}-${documentId}-${kind}`;
 
-            router.post(route('sales.invoice-media', this.sale.id), { [field]: files }, {
+            router.post(route('sales.invoice-media', this.sale.id), {
+                [field]: files,
+                invoice_kind: invoiceKind,
+                document_id: documentId,
+            }, {
                 forceFormData: true,
                 preserveScroll: true,
-                onSuccess: () => ElMessage.success('Archivo(s) de factura adjuntados correctamente.'),
+                onSuccess: () => ElMessage.success(
+                    invoiceKind === 'pre_invoice'
+                        ? 'Archivo(s) de pre-factura adjuntados correctamente.'
+                        : 'Archivo(s) de factura adjuntados correctamente.'
+                ),
                 onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo subir el archivo.'),
                 onFinish: () => {
                     this.uploadingInvoiceFile = null;
                     event.target.value = '';
+                },
+            });
+        },
+        filesForDocument(document, kind) {
+            const collection = `${document.type}_${kind}`;
+
+            return (this.sale.media || []).filter((file) =>
+                file.collection_name === collection
+                && (file.custom_properties?.folio || null) === document.folio
+            );
+        },
+        documentStatusLabel(status) {
+            const labels = {
+                'Aceptada': 'Aceptada',
+                'Rechazada': 'Rechazada',
+                'Cambios solicitados': 'Cambios solicitados',
+                'Timbrado solicitado': 'Timbrado solicitado',
+            };
+
+            return labels[status] || 'Sin revisar';
+        },
+        documentStatusType(status) {
+            const types = {
+                'Aceptada': 'primary',
+                'Rechazada': 'danger',
+                'Cambios solicitados': 'warning',
+                'Timbrado solicitado': 'success',
+            };
+
+            return types[status] || 'info';
+        },
+        preInvoiceHasFiles(document) {
+            return this.filesForDocument(document, 'pdf').length > 0
+                || this.filesForDocument(document, 'xml').length > 0;
+        },
+        // Las acciones solo aplican cuando ya hay archivos que revisar y no hay un
+        // cambio pendiente (durante el cambio solo se muestra el motivo).
+        preInvoiceActionsVisible(document) {
+            if (!this.canReviewPreInvoice) return false;
+            if (this.isInvoiceCompleted) return false;
+            if (!this.preInvoiceHasFiles(document)) return false;
+
+            return document.status !== 'Cambios solicitados';
+        },
+        preInvoiceCardClass(document) {
+            if (document.status === 'Cambios solicitados') {
+                return 'border-amber-400 dark:border-amber-500/70 bg-amber-50 dark:bg-amber-900/20';
+            }
+
+            // Pre-factura aceptada: azul.
+            if (document.status === 'Aceptada') {
+                return 'border-blue-400 dark:border-blue-500/70 bg-blue-50 dark:bg-blue-900/20';
+            }
+
+            // Timbrado solicitado: verde.
+            if (document.status === 'Timbrado solicitado') {
+                return 'border-emerald-400 dark:border-emerald-500/70 bg-emerald-50 dark:bg-emerald-900/20';
+            }
+
+            return 'border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-slate-700/40';
+        },
+        evidenceForDocument(document) {
+            return (this.sale.media || []).filter((file) =>
+                file.collection_name === 'pre_invoice_review_evidence'
+                && (file.custom_properties?.folio || null) === document.folio
+            );
+        },
+        openReviewDialog(document) {
+            this.reviewDocumentId = document.id;
+            this.reviewDocumentFolio = document.folio;
+            this.reviewDialog = {
+                visible: true,
+                title: `Solicitar cambios a la pre-factura ${document.folio}`,
+            };
+            this.reviewReason = '';
+            this.reviewEvidence = null;
+            this.reviewEvidencePreview = null;
+            if (this.$refs.reviewEvidenceInput) this.$refs.reviewEvidenceInput.value = '';
+        },
+        onReviewEvidenceChange(event) {
+            const file = event.target.files?.[0] ?? null;
+            this.reviewEvidence = file;
+            if (this.reviewEvidencePreview) URL.revokeObjectURL(this.reviewEvidencePreview);
+            this.reviewEvidencePreview = file ? URL.createObjectURL(file) : null;
+        },
+        submitReview() {
+            if (!this.reviewReason.trim()) {
+                ElMessage.warning('Escribe la justificación de los cambios solicitados.');
+                return;
+            }
+            if (!this.reviewEvidence) {
+                ElMessage.warning('Adjunta la evidencia fotográfica (captura de WhatsApp, correo, etc.).');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('action', 'request_changes');
+            formData.append('reason', this.reviewReason.trim());
+            formData.append('evidence', this.reviewEvidence);
+
+            this.reviewingPreInvoice = true;
+            router.post(route('sales.invoice-document-review', {
+                sale: this.sale.id,
+                document: this.reviewDocumentId,
+            }), formData, {
+                forceFormData: true,
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    this.reviewDialog.visible = false;
+                    ElMessage.success('Solicitud de cambios registrada.');
+                },
+                onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo registrar la solicitud.'),
+                onFinish: () => {
+                    this.reviewingPreInvoice = false;
+                },
+            });
+        },
+        acceptPreInvoice(document) {
+            ElMessageBox.confirm(
+                `Se marcará la pre-factura ${document.folio} como aceptada por el cliente. ¿Continuar?`,
+                'Pre-factura aceptada',
+                { confirmButtonText: 'Sí, aceptar', cancelButtonText: 'Cancelar', type: 'success' }
+            ).then(() => this.sendReviewAction(document, 'accept')).catch(() => {});
+        },
+        requestStamping(document) {
+            ElMessageBox.confirm(
+                `Se solicitará el timbrado de la pre-factura ${document.folio}. ¿Continuar?`,
+                'Solicitar timbrado',
+                { confirmButtonText: 'Sí, solicitar', cancelButtonText: 'Cancelar', type: 'info' }
+            ).then(() => this.sendReviewAction(document, 'request_stamping')).catch(() => {});
+        },
+        sendReviewAction(document, action) {
+            this.reviewingPreInvoice = true;
+            router.post(route('sales.invoice-document-review', {
+                sale: this.sale.id,
+                document: document.id,
+            }), { action }, {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => ElMessage.success(
+                    action === 'accept'
+                        ? 'Pre-factura marcada como aceptada.'
+                        : 'Solicitud de timbrado registrada.'
+                ),
+                onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo registrar la acción.'),
+                onFinish: () => {
+                    this.reviewingPreInvoice = false;
                 },
             });
         },
@@ -1226,6 +1870,44 @@ export default {
         shipmentEvidence(shipment, type) {
             const collection = type === 'received' ? 'shipment-received-evidence' : 'shipment-evidence';
             return (shipment.media || []).filter(file => file.collection_name === collection);
+        },
+        testigoMedia(collection) {
+            return (this.sale.media || []).filter((file) => file.collection_name === collection);
+        },
+        uploadTestigo(box, event) {
+            const file = (event.target.files || [])[0];
+            if (!file) return;
+
+            this.uploadingTestigo = box.type;
+
+            router.post(route('sales.testigos.store', this.sale.id), {
+                testigo_type: box.type,
+                image: file,
+            }, {
+                forceFormData: true,
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => ElMessage.success('Testigo de producción guardado.'),
+                onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo subir el testigo.'),
+                onFinish: () => {
+                    this.uploadingTestigo = null;
+                    event.target.value = '';
+                },
+            });
+        },
+        deleteTestigo(file) {
+            ElMessageBox.confirm(`¿Eliminar el testigo "${file.file_name}"?`, 'Eliminar testigo', {
+                confirmButtonText: 'Eliminar',
+                cancelButtonText: 'Cancelar',
+                type: 'warning',
+            }).then(() => {
+                router.delete(route('sales.testigos.destroy', { sale: this.sale.id, media: file.id }), {
+                    preserveScroll: true,
+                    preserveState: true,
+                    onSuccess: () => ElMessage.success('Testigo eliminado.'),
+                    onError: () => ElMessage.error('No se pudo eliminar el testigo.'),
+                });
+            }).catch(() => {});
         },
         evidenceLoadedFor(shipment) {
             return this.evidenceBoxes.filter(box => this.shipmentEvidence(shipment, box.type).length > 0).length;
@@ -1301,7 +1983,7 @@ export default {
                 onSuccess: () => {
                     this.showExchangeModal = false;
                     ElMessage.success('Cambio registrado exitosamente');
-                    this.activeTab = 'exchanges';
+                    this.setActiveTab('exchanges');
                 },
                 onError: (errors) => {
                     ElMessage.error('Error al registrar el cambio. Revisa los campos marcados.');
@@ -1381,7 +2063,15 @@ export default {
             }
         }
     },
+    watch: {
+        // Si se navega a esta misma orden con ?tab=... desde una notificación,
+        // se aplica la pestaña indicada sin recargar la página.
+        '$page.url'() {
+            this.restoreActiveTab();
+        },
+    },
     mounted() {
+        this.restoreActiveTab();
         this.fetchSalesList();
     }
 };

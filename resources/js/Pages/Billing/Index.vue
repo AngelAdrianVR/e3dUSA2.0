@@ -76,6 +76,72 @@
                     </div>
                 </div>
 
+                <!-- SECCIÓN: SOLICITUDES DE FACTURACIÓN -->
+                <div class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6 border border-gray-100 dark:border-gray-800 uppercase">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <h3 class="text-xl font-bold text-gray-700 dark:text-gray-300">
+                            <i class="fa-solid fa-triangle-exclamation text-amber-500 mr-2"></i>
+                           Ordenes de venta con solicitudes de facturación
+                           
+                        </h3>
+                        <el-tag size="small" type="warning" effect="plain">{{ billingRequests.length }} pendiente(s)</el-tag>
+                    </div>
+
+                    <div v-if="billingRequests.length" class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+                        <table class="w-full whitespace-nowrap text-xs uppercase">
+                            <thead class="bg-gray-50 dark:bg-slate-800">
+                                <tr class="text-left font-bold text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
+                                    <th class="py-3 px-2">OV</th>
+                                    <th class="py-3 px-2">Pre-factura</th>
+                                    <th class="py-3 px-2">Razón Social</th>
+                                    <th class="py-3 px-2">Estatus OV</th>
+                                    <th class="py-3 px-2 text-center">Solicitud</th>
+                                    <th class="py-3 px-2">Motivo</th>
+                                    <th class="py-3 px-2">Solicitado</th>
+                                    <th class="py-3 px-2">Vendedor</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                                <tr v-for="request in billingRequests" :key="request.id"
+                                    @click="openDetailsModal(request.sale)"
+                                    class="hover:bg-amber-50/60 cursor-pointer dark:hover:bg-slate-800/50 transition-colors">
+                                    <td class="px-2 py-3 font-semibold text-indigo-600 dark:text-indigo-400">
+                                        {{ request.sale?.type === 'muestra' ? 'OM-' : 'OV-' }}{{ request.sale?.id }}
+                                    </td>
+                                    <td class="px-2 py-3 font-mono text-gray-700 dark:text-gray-300">
+                                        {{ request.folio }}
+                                    </td>
+                                    <td class="px-2 py-3 text-gray-700 dark:text-gray-300 font-medium">
+                                        {{ request.sale?.branch?.parent?.name || request.sale?.branch?.name || 'N/A' }}
+                                    </td>
+                                    <td class="px-2 py-3">
+                                        <el-tag size="small" :type="getGeneralStatusType(request.sale?.status)" effect="plain">{{ request.sale?.status }}</el-tag>
+                                    </td>
+                                    <td class="px-2 py-3 text-center">
+                                        <el-tag size="small" :type="getPreInvoiceStatusType(request.status)">
+                                            {{ request.status }}
+                                        </el-tag>
+                                    </td>
+                                    <td class="px-2 py-3 max-w-[260px] truncate text-gray-600 dark:text-gray-400" :title="request.review_reason">
+                                        {{ request.review_reason || '-' }}
+                                    </td>
+                                    <td class="px-2 py-3 text-gray-600 dark:text-gray-400">
+                                        {{ formatDateTime(request.stamping_requested_at || request.reviewed_at || request.updated_at) }}
+                                    </td>
+                                    <td class="px-2 py-3 text-gray-600 dark:text-gray-400">
+                                        {{ request.sale?.user?.name || 'N/A' }}
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div v-else class="text-center py-8 text-gray-400">
+                        <i class="fa-regular fa-circle-check text-3xl mb-2"></i>
+                        <p class="text-xs">No hay pre-facturas con solicitudes pendientes.</p>
+                    </div>
+                </div>
+
                 <!-- Contenedor Principal (Tabla) -->
                 <div class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6 border border-gray-100 dark:border-gray-800">
                     
@@ -139,7 +205,7 @@
 
                     <!-- Tabla de OVs -->
                     <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-                        <table class="w-full whitespace-nowrap text-xs">
+                        <table class="w-full whitespace-nowrap text-xs uppercase">
                             <thead class="bg-gray-50 dark:bg-slate-800">
                                 <tr class="text-left font-bold text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
                                     <th class="py-3 px-2">OV</th>
@@ -281,7 +347,10 @@ export default {
     props: {
         kpis: Object,
         salesForBilling: Object,
-        filtersProp: Object,
+        billingRequests: {
+            type: Array,
+            default: () => [],
+        },        filtersProp: Object,
     },
     data() {
         return {
@@ -342,7 +411,7 @@ export default {
             this.detailsModalVisible = true;
         },
         handleModalSaved() {
-            router.reload({ only: ['salesForBilling', 'kpis'] });
+            router.reload({ only: ['salesForBilling', 'kpis', 'billingRequests'] });
         },
         generateReport() {
             let url = route('billing.report', { type: this.reportForm.type });
@@ -368,6 +437,25 @@ export default {
                 'Pendiente Timbrado': 'danger', 'Timbrada': 'success',
             };
             return types[status] || 'info';
+        },
+        getPreInvoiceStatusType(status) {
+            const types = {
+                'Aceptada': 'success',
+                'Rechazada': 'danger',
+                'Cambios solicitados': 'warning',
+                'Timbrado solicitado': 'primary',
+            };
+            return types[status] || 'info';
+        },
+        formatDateTime(value) {
+            if (!value) return 'N/A';
+            return new Date(value).toLocaleString('es-MX', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+            });
         }
     }
 };

@@ -19,8 +19,15 @@ class ProductionTaskController extends Controller
      */
     public function updateStatus(Request $request, ProductionTask $production_task)
     {
+        $isSupervisor = Auth::user()->hasAnyRole([
+            'Super Administrador',
+            'Jefe de producción',
+            'Samuel',
+            'Asistente de director',
+        ]);
+
         // Verificación de autorización: asegurar que el operador es dueño de la tarea o es un Admin/rol permitido.
-        if ($production_task->operator_id !== Auth::id() && !Auth::user()->hasRole('Super Administrador') && !Auth::user()->hasRole('Jefe de producción') && !Auth::user()->hasRole('Samuel')) {
+        if ($production_task->operator_id !== Auth::id() && ! $isSupervisor) {
             return back()->withErrors('No tienes permiso para modificar esta tarea.');
         }
 
@@ -44,7 +51,7 @@ class ProductionTaskController extends Controller
             $oldStatus = $production_task->status;
 
             // --- INICIO: VALIDACIÓN DE TAREA ÚNICA EN PROCESO ---
-            if ($newStatus === 'En Proceso' && !Auth::user()->hasRole('Jefe de producción') && !Auth::user()->hasRole('Samuel')) {
+            if ($newStatus === 'En Proceso' && ! $isSupervisor) {
                 $hasTaskInProgress = ProductionTask::where('operator_id', Auth::id())
                                                    ->where('status', 'En Proceso')
                                                    ->exists();
@@ -80,7 +87,7 @@ class ProductionTaskController extends Controller
 
             if ($newStatus === 'Terminada') {
                 // --- VALIDACIÓN DE TIEMPO (BACKEND) ---
-                if (!Auth::user()->hasRole('Super Administrador') && !Auth::user()->hasRole('Jefe de producción') && !Auth::user()->hasRole('Samuel')) {
+                if (! $isSupervisor) {
                     if ($production_task->started_at) {
                         $startTime = new Carbon($production_task->started_at);
                         $elapsedMinutes = $startTime->diffInMinutes(Carbon::now());

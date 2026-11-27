@@ -241,6 +241,62 @@
                     </div>
                 </div>
 
+                <!-- Card de Testigos de Producción -->
+                <div class="bg-white dark:bg-slate-800/50 shadow-lg rounded-lg p-5">
+                    <div class="flex items-start justify-between gap-2 border-b dark:border-gray-600 pb-3 mb-4">
+                        <div>
+                            <h3 class="text-lg font-semibold">Testigos de Producción</h3>
+                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                Imágenes de testigo del producto, empaque y folio de producción.
+                            </p>
+                        </div>
+                        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                            {{ testigoBoxes.filter((box) => testigoMedia(box.collection).length).length }}/{{ testigoBoxes.length }}
+                        </span>
+                    </div>
+
+                    <div class="space-y-3">
+                        <div v-for="box in testigoBoxes" :key="box.type"
+                            class="rounded-lg border border-gray-200 dark:border-slate-700 p-3 bg-gray-50 dark:bg-slate-900/40">
+                            <div class="flex items-start justify-between gap-2 mb-2">
+                                <div>
+                                    <p class="text-xs font-bold uppercase text-gray-700 dark:text-gray-300">
+                                        <i :class="box.icon" class="mr-1 text-gray-400"></i> {{ box.title }}
+                                    </p>
+                                    <p class="text-[10px] text-gray-400 dark:text-gray-500">{{ box.hint }}</p>
+                                </div>
+                                <label v-if="canManageTestigos"
+                                    :class="uploadingTestigo === box.type ? 'pointer-events-none opacity-50' : 'cursor-pointer'"
+                                    class="text-[11px] bg-blue-100 text-blue-700 font-semibold px-2.5 py-1 rounded hover:bg-blue-200 dark:bg-blue-900/50 dark:text-blue-300 transition-colors whitespace-nowrap">
+                                    <i class="fa-solid fa-camera mr-1"></i>
+                                    {{ testigoMedia(box.collection).length ? 'Reemplazar' : 'Subir' }}
+                                    <input type="file" class="hidden" accept="image/*"
+                                        @change="uploadTestigo(box, $event)" />
+                                </label>
+                            </div>
+
+                            <div v-if="testigoMedia(box.collection).length" class="relative group">
+                                <button type="button" title="Eliminar testigo"
+                                    class="absolute top-1 right-1 z-10 bg-red-500 text-white rounded-full w-5 h-5 text-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition shadow-md hover:bg-red-600"
+                                    @click="deleteTestigo(testigoMedia(box.collection)[0])">✕</button>
+                                <el-image
+                                    :src="testigoMedia(box.collection)[0].original_url"
+                                    :preview-src-list="[testigoMedia(box.collection)[0].original_url]"
+                                    :preview-teleported="true"
+                                    fit="cover"
+                                    class="w-full h-32 rounded-md border border-gray-200 dark:border-slate-700 cursor-pointer"
+                                />
+                                <p class="text-[10px] text-gray-500 dark:text-gray-400 truncate mt-1" :title="testigoMedia(box.collection)[0].file_name">
+                                    {{ testigoMedia(box.collection)[0].file_name }}
+                                </p>
+                            </div>
+                            <div v-else class="flex items-center justify-center h-20 border border-dashed border-gray-300 dark:border-slate-600 rounded">
+                                <p class="text-[11px] text-gray-400 italic">Sin testigo</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Card de Información de Envío (paquetería, guía, fecha promesa y tarifas sugeridas) -->
                 <ShippingTrackingCard
                     :sale="sale"
@@ -645,12 +701,57 @@ export default {
                 estimated_finish_at: null,
                 estimated_finish_note: '',
             },
+            // Testigo de producción que se está subiendo (product/packaging/folio)
+            uploadingTestigo: null,
         };
     },
     computed: {
         // Requiere el permiso "Editar información de envío" para editar paquetería/guía
         canEditTracking() {
             return this.$page.props.auth.user?.permissions?.includes('Editar información de envío') ?? false;
+        },
+        // Testigos de producción: producto, empaque con caja abierta y folio.
+        testigoBoxes() {
+            return [
+                {
+                    type: 'product',
+                    collection: 'production_testigo_product',
+                    title: 'Imagen del producto',
+                    hint: 'Producto terminado',
+                    icon: 'fa-solid fa-gem',
+                },
+                {
+                    type: 'packaging',
+                    collection: 'production_testigo_packaging',
+                    title: 'Producto empacado',
+                    hint: 'Caja abierta',
+                    icon: 'fa-solid fa-box-open',
+                },
+                {
+                    type: 'folio',
+                    collection: 'production_testigo_folio',
+                    title: 'Folio de producción',
+                    hint: 'Etiqueta o folio visible',
+                    icon: 'fa-solid fa-barcode',
+                },
+            ];
+        },
+        // Producción (jefe/administración) y operadores asignados pueden subir testigos.
+        canManageTestigos() {
+            const user = this.$page.props.auth.user;
+            const permissions = user?.permissions ?? [];
+
+            if (['Jefe de producción', 'Super Administrador', 'Samuel', 'Asistente de director'].includes(user?.role)) {
+                return true;
+            }
+
+            if (permissions.includes('Editar ordenes de produccion')) {
+                return true;
+            }
+
+            return (this.sale.productions || []).some((production) =>
+                (production.tasks || []).some((task) => Number(task.operator_id) === Number(user?.id))
+            );
         },
         formattedDate() {
             if (!this.sale.created_at) return 'N/A';
@@ -797,6 +898,44 @@ export default {
         },
         selectProduct(product) {
             this.selectedSaleProduct = product;
+        },
+        testigoMedia(collection) {
+            return (this.sale.media || []).filter((file) => file.collection_name === collection);
+        },
+        uploadTestigo(box, event) {
+            const file = (event.target.files || [])[0];
+            if (!file) return;
+
+            this.uploadingTestigo = box.type;
+
+            router.post(route('productions.testigos.store', this.sale.id), {
+                testigo_type: box.type,
+                image: file,
+            }, {
+                forceFormData: true,
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => ElMessage.success('Testigo de producción guardado.'),
+                onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo subir el testigo.'),
+                onFinish: () => {
+                    this.uploadingTestigo = null;
+                    event.target.value = '';
+                },
+            });
+        },
+        deleteTestigo(file) {
+            ElMessageBox.confirm(`¿Eliminar el testigo "${file.file_name}"?`, 'Eliminar testigo', {
+                confirmButtonText: 'Eliminar',
+                cancelButtonText: 'Cancelar',
+                type: 'warning',
+            }).then(() => {
+                router.delete(route('productions.testigos.destroy', { sale: this.sale.id, media: file.id }), {
+                    preserveScroll: true,
+                    preserveState: true,
+                    onSuccess: () => ElMessage.success('Testigo eliminado.'),
+                    onError: () => ElMessage.error('No se pudo eliminar el testigo.'),
+                });
+            }).catch(() => {});
         },
         openHistoryModal() {
             if (!this.selectedProduction?.logs) {

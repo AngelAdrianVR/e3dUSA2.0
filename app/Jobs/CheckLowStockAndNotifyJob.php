@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Sale;
 use App\Models\User;
 use App\Mail\LowStockNotificationMail;
+use App\Notifications\LowStockSaleNotification;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -12,6 +13,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 
 class CheckLowStockAndNotifyJob implements ShouldQueue
 {
@@ -64,27 +66,49 @@ class CheckLowStockAndNotifyJob implements ShouldQueue
             }
         }
 
-        // Si hay productos con stock bajo, enviamos el correo
+        // Si hay productos con stock bajo, notificamos por correo y base de datos
         if ($lowStockProducts->isNotEmpty()) {
             try {
-                // Obtenemos los correos por rol (Corregido: "Super Administrador" con mayúscula)
-                $users = User::role(['Super Administrador', 'Almacenista', 'Vendedor', 'Compras'])->where('is_active', true)->get();
-                $emails = $users->pluck('email')->toArray();
-                
-                // Agregamos correos de prueba específico
-                // $emails[] = 'angelvazquez470@gmail.com';
-                $emails[] = 'asistente.director@emblemas3d.com';
-                $emails[] = 'Key.accounts@emblems3d.com';
-                $emails[] = 'procesos.calidad@emblemas3d.com';
-                $emails[] = 'gerencia.admon@emblemas3d.com';
+                $targetRoles = [
+                    'Almacenista',
+                    'Compras',
+                    'Samuel',
+                    'Super Administrador',
+                    'Jefe de producción',
+                ];
 
-                // Eliminamos duplicados por si un usuario tiene más de un rol o es el correo de prueba
-                $emails = array_unique($emails);
+                $users = User::where('is_active', true)
+                    ->whereHas('roles', function ($query) use ($targetRoles) {
+                        $query->whereIn('name', $targetRoles);
+                    })
+                    ->get();
+
+                if ($users->isNotEmpty()) {
+                    Notification::send($users, new LowStockSaleNotification($this->sale, $lowStockProducts));
+                }
+
+                // Correos adicionales de áreas clave que no necesariamente tienen
+                // un usuario con rol dentro del sistema.
+                $extraEmails = [
+                    'asistente.director@emblemas3d.com',
+                    'Key.accounts@emblems3d.com',
+                    'procesos.calidad@emblemas3d.com',
+                    'gerencia.admon@emblemas3d.com',
+                ];
+
+                $emails = array_values(array_diff(
+                    array_unique($extraEmails),
+                    $users->pluck('email')->filter()->unique()->all()
+                ));
 
                 if (!empty($emails)) {
                     Mail::to($emails)->send(new LowStockNotificationMail($this->sale, $lowStockProducts));
-                    Log::info("Notificación de stock bajo enviada correctamente a: " . implode(', ', $emails));
                 }
+
+                Log::info(
+                    "Notificación de stock bajo enviada para la orden {$this->sale->id}. " .
+                    "Usuarios notificados: {$users->count()}. Correos adicionales: " . implode(', ', $emails)
+                );
             } catch (\Exception $e) {
                 Log::error("Error crítico al enviar notificación de stock bajo en la orden {$this->sale->id}: " . $e->getMessage());
             }

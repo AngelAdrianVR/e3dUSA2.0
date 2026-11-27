@@ -230,7 +230,7 @@
                             </div>
 
                             <div class="flex justify-between items-center rounded-lg bg-gray-100 px-3 py-2">
-                                <span class="font-semibold text-gray-600">{{ quote.is_spanish_template ? 'Subtotal (Aprobados)' : 'Subtotal (Approved)' }}:</span>
+                                <span class="font-semibold text-gray-600">{{ quote.is_spanish_template ? 'Subtotal (Mostrados)' : 'Subtotal (Shown)' }}:</span>
                                 <span class="font-bold text-lg print:text-sm text-gray-900">{{ formatNumber(quote.total_data.subtotal) }} {{ quote.currency }}</span>
                             </div>
 

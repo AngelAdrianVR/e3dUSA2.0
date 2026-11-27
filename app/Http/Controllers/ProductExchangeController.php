@@ -52,8 +52,15 @@ class ProductExchangeController extends Controller
 
                 // --- C. Guardar Imágenes (Spatie Media Library) ---
                 if ($request->hasFile('evidence_images')) {
+                    $uploaderProperties = [
+                        'uploaded_by_id' => $request->user()?->id,
+                        'uploaded_by_name' => $request->user()?->name,
+                    ];
+
                     foreach ($request->file('evidence_images') as $image) {
-                        $exchange->addMedia($image)->toMediaCollection('evidence');
+                        $exchange->addMedia($image)
+                            ->withCustomProperties($uploaderProperties)
+                            ->toMediaCollection('evidence');
                     }
                 }
 

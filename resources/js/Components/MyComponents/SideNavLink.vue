@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { Link } from '@inertiajs/vue3';
 
 const props = defineProps({
@@ -22,6 +22,9 @@ const props = defineProps({
 });
 
 let open = ref(false);
+const triggerEl = ref(null);
+const panelEl = ref(null);
+const panelStyle = ref({});
 
 const closeOnEscape = (e) => {
     if (open.value && e.key === 'Escape') {
@@ -29,8 +32,57 @@ const closeOnEscape = (e) => {
     }
 };
 
-onMounted(() => document.addEventListener('keydown', closeOnEscape));
-onUnmounted(() => document.removeEventListener('keydown', closeOnEscape));
+// El panel se posiciona de forma fija y se ajusta al espacio disponible para que
+// nunca se corten las últimas opciones; si no cabe, aparece scroll interno.
+const positionPanel = async () => {
+    if (!open.value) return;
+
+    await nextTick();
+
+    const trigger = triggerEl.value?.getBoundingClientRect();
+    if (!trigger || !panelEl.value) return;
+
+    const margin = 12;
+    const viewportHeight = window.innerHeight;
+    const maxHeight = viewportHeight - margin * 2;
+    const naturalHeight = panelEl.value.scrollHeight;
+    const height = Math.min(naturalHeight, maxHeight);
+
+    const top = Math.min(
+        Math.max(margin, trigger.top),
+        Math.max(margin, viewportHeight - margin - height)
+    );
+
+    panelStyle.value = {
+        position: 'fixed',
+        left: `${trigger.right + margin}px`,
+        top: `${top}px`,
+        maxHeight: `${height}px`,
+    };
+};
+
+const toggle = async () => {
+    open.value = !open.value;
+
+    if (open.value) {
+        await positionPanel();
+    }
+};
+
+const onViewportChange = () => {
+    if (open.value) positionPanel();
+};
+
+onMounted(() => {
+    document.addEventListener('keydown', closeOnEscape);
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
+});
+onUnmounted(() => {
+    document.removeEventListener('keydown', closeOnEscape);
+    window.removeEventListener('resize', onViewportChange);
+    window.removeEventListener('scroll', onViewportChange, true);
+});
 
 const widthClass = computed(() => {
     return {
@@ -42,11 +94,11 @@ const widthClass = computed(() => {
 // Clases para el contenedor del link/botón
 const classes = computed(() => {
     const baseClasses = 'relative flex items-center justify-center size-12 rounded-lg transition-colors duration-200';
-    
+
     if (props.active) {
         return `${baseClasses} bg-gray-200 dark:bg-zinc-600 text-gray-600 dark:text-gray-200`;
     }
-    
+
     return `${baseClasses} text-gray-500 hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-zinc-700`;
 });
 </script>
@@ -55,7 +107,7 @@ const classes = computed(() => {
     <div class="relative group">
         <div v-if="props.dropdown">
             <div>
-                <div @click="open = !open" :class="classes" class="cursor-pointer">
+                <div ref="triggerEl" @click="toggle" :class="classes" class="cursor-pointer">
                     <slot name="trigger" />
                 </div>
 
@@ -65,11 +117,12 @@ const classes = computed(() => {
                     enter-from-class="transform opacity-0 scale-95" enter-to-class="transform opacity-100 scale-100"
                     leave-active-class="transition ease-in duration-75" leave-from-class="transform opacity-100 scale-100"
                     leave-to-class="transform opacity-0 scale-95">
-                    
-                    <div v-show="open" 
-                         class="absolute z-50 mt-2 rounded-xl shadow-lg left-[70px] top-0 ml-3"
-                         :class="[widthClass]" 
-                         style="display: none;" 
+
+                    <div v-show="open"
+                         ref="panelEl"
+                         class="z-50 rounded-xl shadow-lg overflow-y-auto"
+                         :class="[widthClass]"
+                         :style="panelStyle"
                          @click="open = false">
                         <div class="rounded-xl ring-1 ring-black ring-opacity-5" :class="contentClasses">
                             <slot name="content" />
@@ -82,7 +135,7 @@ const classes = computed(() => {
         <Link v-else :href="href" :class="classes">
             <slot name="trigger" />
         </Link>
-        
+
         <div v-if="!open"
              class="absolute left-full top-2 ml-4 px-4 py-2 bg-zinc-800 dark:bg-slate-900 text-white text-xs rounded-md whitespace-nowrap
                     invisible opacity-0 group-hover:visible group-hover:opacity-100 transition-opacity duration-200 z-50">

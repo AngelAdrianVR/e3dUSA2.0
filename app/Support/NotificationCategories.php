@@ -50,6 +50,7 @@ class NotificationCategories
             'App\Notifications\ApprovalQuoteNotification',
             'App\Notifications\NewQuoteForApprovalNotification',
             'App\Notifications\SaleAuthorizedNotification',
+            'App\Notifications\SaleBillingUpdateNotification',
             'App\Notifications\BillingNotification',
             'App\Notifications\InvoiceOverdueNotification',
             'App\Notifications\NewSampleTrackingNotification',
@@ -57,6 +58,7 @@ class NotificationCategories
             'App\Notifications\InactiveClientsNotification',
             'App\Notifications\DuplicateContactsPendingNotification',
             'App\Notifications\DuplicateContactsRejectedNotification',
+            'App\Notifications\LowStockSaleNotification',
         ],
         self::PRODUCCION => [
             'App\Notifications\PmsTaskAssignedNotification',

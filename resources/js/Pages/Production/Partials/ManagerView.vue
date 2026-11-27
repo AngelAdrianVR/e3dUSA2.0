@@ -159,6 +159,58 @@
                                                     </div>
                                                 </div>
                                             </el-collapse-item>
+                                            <el-collapse-item name="2">
+                                                <template #title>
+                                                    <span class="px-4 text-xs font-semibold text-secondary w-full">
+                                                        TAREAS DE PRODUCCIÓN
+                                                    </span>
+                                                </template>
+                                                <div class="space-y-2 px-2 pb-2" @click.stop>
+                                                    <div v-for="production in sale.productions" :key="production.id" class="space-y-1">
+                                                        <p class="text-[10px] font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 px-2">
+                                                            {{ productNameForProduction(sale, production) }}
+                                                        </p>
+                                                        <div v-for="task in production.tasks" :key="task.id"
+                                                            class="flex items-center justify-between gap-2 p-2 rounded-md bg-white dark:bg-slate-900/40 border border-gray-200 dark:border-slate-700">
+                                                            <div class="min-w-0">
+                                                                <p class="text-xs font-semibold text-gray-800 dark:text-gray-200 truncate">{{ task.name }}</p>
+                                                                <p class="text-[10px] text-gray-500 dark:text-gray-400 truncate">
+                                                                    {{ task.operator?.name || 'Sin operador' }} · {{ task.status }}
+                                                                </p>
+                                                            </div>
+                                                            <div class="flex items-center gap-1 shrink-0">
+                                                                <el-tooltip v-if="task.status === 'Pendiente'" content="Iniciar" placement="top">
+                                                                    <button type="button" @click.stop="startTask(task)"
+                                                                        class="h-7 w-7 rounded-full bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-900/50 dark:text-blue-300 transition-colors">
+                                                                        <i class="fa-solid fa-play text-[10px]"></i>
+                                                                    </button>
+                                                                </el-tooltip>
+                                                                <el-tooltip v-if="task.status === 'En Proceso'" content="Pausar" placement="top">
+                                                                    <button type="button" @click.stop="pauseTask(task)"
+                                                                        class="h-7 w-7 rounded-full bg-orange-100 text-orange-700 hover:bg-orange-200 dark:bg-orange-900/50 dark:text-orange-300 transition-colors">
+                                                                        <i class="fa-solid fa-pause text-[10px]"></i>
+                                                                    </button>
+                                                                </el-tooltip>
+                                                                <el-tooltip v-if="['Pausada', 'Sin material'].includes(task.status)" content="Reanudar" placement="top">
+                                                                    <button type="button" @click.stop="resumeTask(task)"
+                                                                        class="h-7 w-7 rounded-full bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-900/50 dark:text-blue-300 transition-colors">
+                                                                        <i class="fa-solid fa-play text-[10px]"></i>
+                                                                    </button>
+                                                                </el-tooltip>
+                                                                <el-tooltip v-if="['En Proceso', 'Pausada'].includes(task.status)" content="Finalizar" placement="top">
+                                                                    <button type="button" @click.stop="finishTask(sale, production, task)"
+                                                                        class="h-7 w-7 rounded-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/50 dark:text-emerald-300 transition-colors">
+                                                                        <i class="fa-solid fa-check text-[10px]"></i>
+                                                                    </button>
+                                                                </el-tooltip>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <p v-if="!saleTasks(sale).length" class="text-center text-[11px] text-gray-400 italic py-2">
+                                                        Sin tareas asignadas.
+                                                    </p>
+                                                </div>
+                                            </el-collapse-item>
                                         </el-collapse>
                                      </div>
                                 </div>
@@ -286,9 +338,15 @@
                             </div>
                         </template>
                     </el-table-column>
-                    <el-table-column label="Acciones" width="160" align="right" fixed="right">
+                    <el-table-column label="Acciones" width="200" align="right" fixed="right">
                         <template #default="scope">
-                            <div class="flex justify-end space-x-1 pr-2">
+                            <div class="flex justify-end items-center space-x-1 pr-2">
+                                <el-tooltip content="Acciones rápidas por tarea" placement="top">
+                                    <button type="button" @click="openTaskDialog(scope.row)"
+                                        class="inline-flex items-center justify-center px-2.5 py-1.5 bg-sky-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-sky-700 transition">
+                                        <i class="fa-solid fa-list-check"></i>
+                                    </button>
+                                </el-tooltip>
                                 <Link :href="route('productions.show', scope.row.id)" title="Ver detalles">
                                     <PrimaryButton class="!px-2.5 !py-1.5"><i class="fa-solid fa-eye"></i></PrimaryButton>
                                 </Link>
@@ -306,6 +364,99 @@
                 </el-table>
             </div>
         </div>
+
+        <!-- Dialogo de acciones por tarea para la vista de tabla -->
+        <el-dialog v-model="taskDialogVisible" title="Acciones rápidas por tarea" width="720px" class="dark:bg-slate-800">
+            <div v-if="taskDialogSale" class="space-y-3 max-h-[65vh] overflow-y-auto pr-1">
+                <div v-for="production in taskDialogSale.productions" :key="production.id" class="space-y-1">
+                    <p class="text-[10px] font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500">
+                        {{ productNameForProduction(taskDialogSale, production) }}
+                    </p>
+                    <div v-for="task in production.tasks" :key="task.id"
+                        class="flex items-center justify-between gap-2 p-2 rounded-md bg-gray-50 dark:bg-slate-900/40 border border-gray-200 dark:border-slate-700">
+                        <div class="min-w-0">
+                            <p class="text-xs font-semibold text-gray-800 dark:text-gray-200 truncate">{{ task.name }}</p>
+                            <p class="text-[10px] text-gray-500 dark:text-gray-400 truncate">
+                                {{ task.operator?.name || 'Sin operador' }} · {{ task.status }}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <el-tooltip v-if="task.status === 'Pendiente'" content="Iniciar" placement="top">
+                                <button type="button" @click="startTask(task)"
+                                    class="h-8 w-8 rounded-full bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-900/50 dark:text-blue-300 transition-colors">
+                                    <i class="fa-solid fa-play text-xs"></i>
+                                </button>
+                            </el-tooltip>
+                            <el-tooltip v-if="task.status === 'En Proceso'" content="Pausar" placement="top">
+                                <button type="button" @click="pauseTask(task)"
+                                    class="h-8 w-8 rounded-full bg-orange-100 text-orange-700 hover:bg-orange-200 dark:bg-orange-900/50 dark:text-orange-300 transition-colors">
+                                    <i class="fa-solid fa-pause text-xs"></i>
+                                </button>
+                            </el-tooltip>
+                            <el-tooltip v-if="['Pausada', 'Sin material'].includes(task.status)" content="Reanudar" placement="top">
+                                <button type="button" @click="resumeTask(task)"
+                                    class="h-8 w-8 rounded-full bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-900/50 dark:text-blue-300 transition-colors">
+                                    <i class="fa-solid fa-play text-xs"></i>
+                                </button>
+                            </el-tooltip>
+                            <el-tooltip v-if="['En Proceso', 'Pausada'].includes(task.status)" content="Finalizar" placement="top">
+                                <button type="button" @click="finishTask(taskDialogSale, production, task)"
+                                    class="h-8 w-8 rounded-full bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-900/50 dark:text-emerald-300 transition-colors">
+                                    <i class="fa-solid fa-check text-xs"></i>
+                                </button>
+                            </el-tooltip>
+                        </div>
+                    </div>
+                </div>
+                <p v-if="!saleTasks(taskDialogSale).length" class="text-center text-xs text-gray-400 italic py-4">
+                    Sin tareas asignadas.
+                </p>
+            </div>
+        </el-dialog>
+
+        <!-- Modal para finalizar tarea y reportar merma -->
+        <el-dialog v-model="finishTaskModalVisible" title="Finalizar Producción" width="600px" class="dark:bg-slate-800">
+            <div class="space-y-5">
+                <div>
+                    <h3 class="text-base font-semibold text-gray-800 dark:text-gray-200 mb-1">Reportar Merma (Unidades con defecto)</h3>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 mb-3">
+                        Indica la cantidad dañada de cada producto/componente. Se descontará de su respectivo inventario. Las piezas terminadas ya no modifican el stock.
+                    </p>
+
+                    <div class="space-y-2 max-h-[35vh] overflow-y-auto pr-2">
+                        <div v-for="(item, index) in finishTaskForm.scrap_items" :key="index" class="flex items-center gap-3 p-3 bg-gray-50 dark:bg-slate-900/50 border border-gray-200 dark:border-slate-700 rounded-lg">
+                            <el-image
+                                :src="item.media?.[0]?.original_url || 'https://placehold.co/100x100/EBF4FF/7F9CF5?text=Sin+Imagen'"
+                                :preview-src-list="[item.media?.[0]?.original_url || 'https://placehold.co/800x800/EBF4FF/7F9CF5?text=Sin+Imagen']"
+                                fit="cover"
+                                :preview-teleported="true"
+                                class="w-14 h-14 rounded-md border dark:border-gray-600 shadow-sm shrink-0 cursor-pointer hover:ring-2 ring-primary transition"
+                            />
+
+                            <div class="flex-1 min-w-0">
+                                <p class="text-sm font-semibold text-gray-800 dark:text-gray-200 truncate" :title="item.name">{{ item.name }}</p>
+                                <div class="flex items-center justify-between gap-2 mt-2">
+                                    <span class="text-xs text-gray-500 dark:text-gray-400">Cant. dañada:</span>
+                                    <el-input-number v-model="item.quantity" :min="0" size="small" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Razón de la merma (Opcional)</label>
+                    <el-input type="textarea" v-model="finishTaskForm.scrap_reason" placeholder="Ej. Material dañado, error de corte, etc." :rows="2" />
+                </div>
+            </div>
+
+            <template #footer>
+                <div class="flex justify-end gap-2">
+                    <el-button @click="finishTaskModalVisible = false">Cancelar</el-button>
+                    <el-button type="primary" :loading="isSubmittingTask" @click="submitFinishTask">Confirmar y Finalizar</el-button>
+                </div>
+            </template>
+        </el-dialog>
     </div>
 </template>
 
@@ -332,9 +483,23 @@ export default {
                 { id: 'Pausada', title: 'Pausada', color: 'bg-orange-400' },
                 { id: 'Terminada', title: 'Terminada', color: 'bg-green-400' },
             ],
+            // Dialogo de tareas para la vista de tabla
+            taskDialogVisible: false,
+            taskDialogSaleId: null,
+            // Modal para finalizar tarea (merma) desde el index
+            finishTaskModalVisible: false,
+            currentTaskToFinish: null,
+            isSubmittingTask: false,
+            finishTaskForm: {
+                scrap_items: [],
+                scrap_reason: '',
+            },
         };
     },
     computed: {
+        taskDialogSale() {
+            return this.sales.find((sale) => Number(sale.id) === Number(this.taskDialogSaleId)) || null;
+        },
         kanbanState() {
             const grouped = {};
             this.columns.forEach(col => { grouped[col.id] = []; });
@@ -406,6 +571,139 @@ export default {
             const today = new Date();
             today.setHours(0, 0, 0, 0);
             return promiseDate < today;
+        },
+        saleTasks(sale) {
+            return (sale.productions || []).flatMap((production) => production.tasks || []);
+        },
+        productForProduction(sale, production) {
+            const saleProduct = (sale.sale_products || [])
+                .find((item) => Number(item.id) === Number(production.sale_product_id));
+
+            return saleProduct?.product || null;
+        },
+        productNameForProduction(sale, production) {
+            return this.productForProduction(sale, production)?.name || 'Producto';
+        },
+        openTaskDialog(sale) {
+            this.taskDialogSaleId = sale.id;
+            this.taskDialogVisible = true;
+        },
+        updateTaskStatus(task, newStatus, additionalData = {}) {
+            this.isSubmittingTask = true;
+
+            router.put(route('production-tasks.updateStatus', task.id), {
+                status: newStatus,
+                ...additionalData,
+            }, {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    ElMessage.success(`Tarea actualizada a "${newStatus}"`);
+                    this.finishTaskModalVisible = false;
+                },
+                onError: (errors) => {
+                    ElMessage.error(Object.values(errors)[0] || 'No se pudo actualizar la tarea.');
+                },
+                onFinish: () => {
+                    this.isSubmittingTask = false;
+                },
+            });
+        },
+        startTask(task) {
+            this.updateTaskStatus(task, 'En Proceso');
+        },
+        resumeTask(task) {
+            this.updateTaskStatus(task, 'En Proceso');
+        },
+        pauseTask(task) {
+            ElMessageBox.prompt(
+                'Por favor, ingresa la razón de la pausa. Si ya llevas piezas hechas, puedes anotar también la cantidad (ej. "Ajuste de máquina, 50 piezas hechas"). Esa cantidad es solo informativa y NO modifica el inventario.',
+                'Pausar Tarea', {
+                    confirmButtonText: 'Confirmar Pausa',
+                    cancelButtonText: 'Cancelar',
+                    inputType: 'textarea',
+                    inputPlaceholder: 'Ej: Cambio de herramienta, ajuste de máquina (50 piezas hechas)...',
+                    inputValidator: (value) => {
+                        if (!value || value.trim() === '') return 'La razón de la pausa es obligatoria.';
+                        if (value.length > 250) return 'La razón no puede exceder 250 caracteres.';
+                        return true;
+                    },
+                }
+            ).then(({ value: pauseReason }) => {
+                this.updateTaskStatus(task, 'Pausada', { pause_reason: pauseReason });
+            }).catch(() => ElMessage.info('Acción cancelada'));
+        },
+        async finishTask(sale, production, task) {
+            if ((task.status === 'En Proceso' || task.status === 'Pausada') && task.started_at) {
+                const startTime = new Date(task.started_at);
+                const elapsedMinutes = (Date.now() - startTime.getTime()) / (1000 * 60);
+                const requiredMinutes = task.estimated_time_minutes / 2;
+
+                if (elapsedMinutes < requiredMinutes) {
+                    const remainingMinutes = Math.ceil(requiredMinutes - elapsedMinutes);
+                    ElMessage.warning(`Aún no puedes finalizar. Debes esperar al menos ${remainingMinutes} minuto(s) más.`);
+                    return;
+                }
+            }
+
+            const pendingTasks = (production.tasks || []).filter(
+                (item) => item.status !== 'Terminada' && item.id !== task.id
+            );
+
+            // Solo la última tarea abre el modal de merma, igual que en los detalles.
+            if (pendingTasks.length > 0) {
+                this.updateTaskStatus(task, 'Terminada');
+                return;
+            }
+
+            this.currentTaskToFinish = task;
+            this.finishTaskForm = {
+                scrap_items: [],
+                scrap_reason: '',
+            };
+
+            const product = this.productForProduction(sale, production);
+            let components = [];
+
+            if (product?.components?.length) {
+                components = product.components;
+            } else if (product?.parent?.components?.length) {
+                components = product.parent.components;
+            }
+
+            if (components.length) {
+                this.finishTaskForm.scrap_items = components.map((component) => ({
+                    product_id: component.id,
+                    name: component.name,
+                    media: component.media,
+                    quantity: 0,
+                }));
+            } else if (product) {
+                this.finishTaskForm.scrap_items = [{
+                    product_id: product.id,
+                    name: product.name,
+                    media: product.media,
+                    quantity: 0,
+                }];
+            }
+
+            this.finishTaskModalVisible = true;
+        },
+        submitFinishTask() {
+            const scrapItemsToReport = this.finishTaskForm.scrap_items
+                .filter((item) => item.quantity > 0)
+                .map((item) => ({
+                    product_id: item.product_id,
+                    quantity: item.quantity,
+                }));
+
+            const totalScrap = scrapItemsToReport.reduce((total, item) => total + item.quantity, 0);
+
+            this.updateTaskStatus(this.currentTaskToFinish, 'Terminada', {
+                scrap: totalScrap,
+                scrap_reason: this.finishTaskForm.scrap_reason,
+                scrap_items: scrapItemsToReport,
+            });
         },
         confirmDelete(sale) {
             const saleIdentifier = sale.type === 'venta' ? `OV-${sale.id.toString().padStart(4, '0')}` : `OS-${sale.id.toString().padStart(4, '0')}`;

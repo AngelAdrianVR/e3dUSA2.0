@@ -35,7 +35,7 @@ Schedule::command('invoices:check-overdue')->daily()->at('01:00');
 // Ejecuta el comando para notificar clientes inactivos todos los días a las 6:00 AM
 Schedule::command('clients:notify-inactive')->dailyAt('06:00');
 
-// Elimina notificaciones de mas de 40 dias de creados
+// Elimina notificaciones de más de 30 días de creadas
 Schedule::command('notifications:clear-old')->daily()->at('01:00');
 
 // Notifica reposición de stock a usuarios clave (Super Admin, Almacén, Compras, etc.)

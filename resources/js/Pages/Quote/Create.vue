@@ -340,6 +340,19 @@
                                         :isTextarea="true" 
                                         placeholder="Justifica este precio..." 
                                     />
+
+                                    <div class="mt-3">
+                                        <InputLabel value="Evidencia fotográfica*" />
+                                        <input type="file" accept="image/*" @change="handleLowPriceEvidenceUpload"
+                                            class="mt-1 block w-full text-xs text-slate-500 file:mr-4 file:py-1 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-amber-100 file:text-amber-700 hover:file:bg-amber-200 dark:file:bg-slate-700 dark:file:text-slate-300 dark:hover:file:bg-slate-600" />
+                                        <div v-if="currentProduct.low_price_evidence_preview" class="mt-2">
+                                            <img :src="currentProduct.low_price_evidence_preview" alt="Evidencia de precio bajo"
+                                                class="max-h-32 rounded border border-amber-200 dark:border-amber-800" />
+                                        </div>
+                                        <p class="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
+                                            Adjunta una captura o foto que respalde el precio autorizado.
+                                        </p>
+                                    </div>
                                 </div>
 
                                 <!-- Estado de carga -->
@@ -611,6 +624,9 @@
                                     <SecondaryButton @click="addProduct" type="button" :disabled="isAddProductDisabled">
                                         {{ editIndex !== null ? 'Actualizar producto' : 'Agregar producto' }}
                                     </SecondaryButton>
+                                    <p v-if="isAddProductDisabled" class="text-xs text-amber-500 mt-1">
+                                        Se necesita justificación de precio con evidencia fotográfica
+                                    </p>
                                     <button @click="resetCurrentProduct" v-if="editIndex !== null" type="button" class="text-sm text-gray-500 hover:text-red-500 ml-3">
                                         Cancelar edición
                                     </button>
@@ -862,6 +878,8 @@ export default {
                 min_price: 0,
                 has_low_price: false,
                 low_price_reason: '',
+                low_price_evidence: null,
+                low_price_evidence_preview: null,
                 notes: '',
                 customization_details: [],
                 isClientProduct: false,
@@ -1004,8 +1022,9 @@ export default {
 
             if (!this.currentProduct.quantity || !this.currentProduct.unit_price) return true;
             
-            // Si tiene precio bajo, requiere la justificación.
+            // Si tiene precio bajo, requiere justificación y evidencia fotográfica.
             if (this.isPriceLow && !this.currentProduct.low_price_reason) return true;
+            if (this.isPriceLow && !this.currentProduct.low_price_evidence && !this.currentProduct.low_price_evidence_preview) return true;
 
             return false;
         },
@@ -1067,6 +1086,16 @@ export default {
             } else {
                 this.currentProduct.image = null;
                 this.currentProduct.image_preview = null;
+            }
+        },
+        handleLowPriceEvidenceUpload(event) {
+            const file = event.target.files[0];
+            if (file) {
+                this.currentProduct.low_price_evidence = file;
+                this.currentProduct.low_price_evidence_preview = URL.createObjectURL(file);
+            } else {
+                this.currentProduct.low_price_evidence = null;
+                this.currentProduct.low_price_evidence_preview = null;
             }
         },
 
@@ -1192,6 +1221,8 @@ export default {
                 min_price: 0,
                 has_low_price: false,
                 low_price_reason: '',
+                low_price_evidence: null,
+                low_price_evidence_preview: null,
                 notes: '', 
                 customization_details: [],
                 isClientProduct: false,

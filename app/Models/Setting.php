@@ -12,6 +12,12 @@ class Setting extends Model
      */
     public const ALLOW_DUPLICATE_CONTACTS = 'allow_duplicate_contacts';
 
+    /**
+     * Permite subir varios archivos PDF/XML a una pre-factura o factura.
+     * Si está desactivado, cada folio admite un PDF y un XML como máximo.
+     */
+    public const ALLOW_MULTIPLE_INVOICE_FILES = 'allow_multiple_invoice_files';
+
     protected $fillable = ['key', 'value'];
 
     public static function get(string $key, ?string $default = null): ?string

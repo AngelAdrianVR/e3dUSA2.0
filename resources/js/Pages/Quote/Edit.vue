@@ -340,6 +340,19 @@
                                         :isTextarea="true" 
                                         placeholder="Justifica este precio..." 
                                     />
+
+                                    <div class="mt-3">
+                                        <InputLabel value="Evidencia fotográfica*" />
+                                        <input type="file" accept="image/*" @change="handleLowPriceEvidenceUpload"
+                                            class="mt-1 block w-full text-xs text-slate-500 file:mr-4 file:py-1 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-amber-100 file:text-amber-700 hover:file:bg-amber-200 dark:file:bg-slate-700 dark:file:text-slate-300 dark:hover:file:bg-slate-600" />
+                                        <div v-if="currentProduct.low_price_evidence_preview" class="mt-2">
+                                            <img :src="currentProduct.low_price_evidence_preview" alt="Evidencia de precio bajo"
+                                                class="max-h-32 rounded border border-amber-200 dark:border-amber-800" />
+                                        </div>
+                                        <p class="text-[10px] text-gray-500 dark:text-gray-400 mt-1">
+                                            Adjunta una captura o foto que respalde el precio autorizado.
+                                        </p>
+                                    </div>
                                 </div>
 
                                 <!-- Estado de carga -->
@@ -767,6 +780,8 @@ export default {
                 min_price: 0,
                 has_low_price: false,
                 low_price_reason: '',
+                low_price_evidence: null,
+                low_price_evidence_preview: null,
                 notes: '',
                 customization_details: [],
                 isClientProduct: false,
@@ -901,8 +916,9 @@ export default {
 
             if (!this.currentProduct.quantity || !this.currentProduct.unit_price) return true;
             
-            // Si tiene precio bajo, requiere la justificación obligatoriamente.
+            // Si tiene precio bajo, requiere justificación y evidencia fotográfica.
             if (this.isPriceLow && !this.currentProduct.low_price_reason) return true;
+            if (this.isPriceLow && !this.currentProduct.low_price_evidence && !this.currentProduct.low_price_evidence_preview) return true;
 
             return false;
         },
@@ -943,6 +959,16 @@ export default {
             } else {
                 this.currentProduct.image = null;
                 this.currentProduct.image_preview = null;
+            }
+        },
+        handleLowPriceEvidenceUpload(event) {
+            const file = event.target.files[0];
+            if (file) {
+                this.currentProduct.low_price_evidence = file;
+                this.currentProduct.low_price_evidence_preview = URL.createObjectURL(file);
+            } else {
+                this.currentProduct.low_price_evidence = null;
+                this.currentProduct.low_price_evidence_preview = null;
             }
         },
 
@@ -1091,6 +1117,8 @@ export default {
                 min_price: 0,
                 has_low_price: false,
                 low_price_reason: '',
+                low_price_evidence: null,
+                low_price_evidence_preview: null,
                 notes: '', 
                 customization_details: [],
                 isClientProduct: false,
@@ -1335,12 +1363,14 @@ export default {
                 custom_cost: qp.custom_cost,
                 custom_measure_unit: qp.custom_measure_unit,
                 image: null, 
-                image_preview: isCustom && qp.media?.length ? qp.media[0].original_url : null,
+                image_preview: isCustom ? (qp.media || []).find((file) => file.collection_name === 'custom_product_images')?.original_url || null : null,
                 quantity: qp.quantity,
                 unit_price: qp.unit_price,
                 min_price: qp.product ? (qp.product.base_price || 0) : 0,
                 has_low_price: Boolean(qp.has_low_price),
                 low_price_reason: qp.low_price_reason || '',
+                low_price_evidence: null,
+                low_price_evidence_preview: (qp.media || []).find((file) => file.collection_name === 'low_price_evidence')?.original_url || null,
                 notes: qp.notes || '',
                 customization_details: qp.customization_details || [],
                 isClientProduct: qp.product_id ? true : false, 

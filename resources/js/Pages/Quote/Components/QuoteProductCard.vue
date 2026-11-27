@@ -26,16 +26,6 @@
                 <i :class="imageToggles[item.id] ? 'fa-solid fa-image' : 'fa-regular fa-image'" class="text-[9px]"></i>
             </button>
 
-            <!-- Status Badge -->
-            <span v-if="item.customer_approval_status === 'Aprobado'"
-                  class="absolute top-2 right-2 bg-green-500 text-white text-xs font-bold px-3 py-1 rounded-full shadow-md print:hidden">
-                {{ quote.is_spanish_template ? 'ACEPTADO' : 'APPROVED' }}
-            </span>
-            <span v-if="item.customer_approval_status === 'Rechazado'"
-                  class="absolute top-2 right-2 bg-red-500 text-white text-xs font-bold px-3 py-1 rounded-full shadow-md print:hidden">
-                {{ quote.is_spanish_template ? 'RECHAZADO' : 'REJECTED' }}
-            </span>
-
             <!-- BOTÓN FLOTANTE PARA HISTORIAL (SOLO PRODUCTOS DE CATÁLOGO) -->
             <div class="absolute bottom-1 right-1 z-20 print:hidden" v-if="item.product">
                  <el-popover placement="right" :width="300" trigger="click">
@@ -264,32 +254,38 @@
                             <span class="text-gray-500">Ofrecido: <strong :class="!quote.authorized_by_user_id ? 'text-red-600' : 'text-green-700'">${{ formatNumber(item.unit_price) }}</strong></span>
                         </div>
                         <p class="text-[10px] text-gray-600 italic mt-1 leading-tight"><span class="font-semibold not-italic">Justificación:</span> {{ item.low_price_reason }}</p>
+                        <div v-if="item.low_price_evidence_url" class="mt-2">
+                            <a :href="item.low_price_evidence_url" title="Ver evidencia fotográfica">
+                                <img :src="item.low_price_evidence_url" alt="Evidencia de precio bajo"
+                                    class="max-h-24 rounded border border-amber-200 dark:border-amber-800" />
+                            </a>
+                        </div>
                     </div>
                 </div>
             </div>
             
-            <!-- Botones de Aprobación -->
-            <div class="mt-auto pt-3 print:hidden flex items-center space-x-2" v-show="showAdditionalElements">
-                <button @click="$emit('update-status', item, item.customer_approval_status === 'Aprobado' ? 'Pendiente' : 'Aprobado')"
-                    :disabled="item.customer_approval_status === 'Rechazado'"
-                    class="w-full text-center py-2 px-4 rounded-lg transition-all duration-300 ease-in-out text-sm font-bold flex items-center justify-center space-x-2 shadow-sm hover:shadow-md disabled:shadow-none disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500 transform hover:-translate-y-0.5"
-                    :class="{'bg-gradient-to-r from-green-500 to-teal-600 text-white': item.customer_approval_status === 'Aprobado', 'bg-gray-200 text-gray-700 hover:bg-gray-300': item.customer_approval_status === 'Pendiente'}">
-                    
-                    <div class="w-5 h-5 flex items-center justify-center rounded-full transition-transform duration-300"
-                        :class="{'bg-white/30': item.customer_approval_status === 'Aprobado', 'border-2 border-gray-400 rotate-180': item.customer_approval_status === 'Pendiente'}">
-                        <i v-if="item.customer_approval_status === 'Aprobado'" class="fa-solid fa-check text-white text-xs"></i>
-                    </div>
+            <!-- Mostrar / ocultar producto -->
+            <div class="mt-auto pt-3 print:hidden" v-show="showAdditionalElements">
+                <label
+                    class="w-full cursor-pointer select-none rounded-lg px-4 py-2.5 text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-all duration-300 ease-in-out transform hover:-translate-y-0.5 hover:shadow-md"
+                    :class="item.customer_approval_status !== 'Rechazado'
+                        ? 'bg-gradient-to-r from-green-500 to-teal-600 text-white shadow-lg ring-2 ring-emerald-300/70 dark:ring-emerald-500/50'
+                        : 'bg-gray-200 text-gray-600 hover:bg-gray-300 dark:bg-slate-700 dark:text-gray-300 dark:hover:bg-slate-600'">
+                    <input type="checkbox"
+                        class="sr-only"
+                        :checked="item.customer_approval_status !== 'Rechazado'"
+                        @change="$emit('update-status', item, $event.target.checked ? 'Aprobado' : 'Rechazado')" />
 
-                    <span v-if="item.customer_approval_status === 'Aprobado'">{{ quote.is_spanish_template ? 'Aprobado' : 'Approved' }}</span>
-                    <span v-else>{{ quote.is_spanish_template ? 'Aprobar' : 'Approve' }}</span>
-                </button>
-                
-                <button @click="$emit('update-status', item, item.customer_approval_status === 'Rechazado' ? 'Pendiente' : 'Rechazado')"
-                    :title="item.customer_approval_status === 'Rechazado' ? 'Mover a pendiente' : 'Rechazar producto'"
-                    class="flex-shrink-0 size-9 rounded-lg transition-colors duration-200 flex items-center justify-center"
-                    :class="{'bg-red-100 text-red-600 hover:bg-red-200': item.customer_approval_status !== 'Rechazado', 'bg-gray-200 text-gray-700 hover:bg-gray-300': item.customer_approval_status === 'Rechazado'}">
-                    <i class="fa-solid" :class="{'fa-times': item.customer_approval_status !== 'Rechazado', 'fa-undo': item.customer_approval_status === 'Rechazado'}"></i>
-                </button>
+                    <span class="flex size-5 items-center justify-center rounded-full transition-all duration-300"
+                        :class="item.customer_approval_status !== 'Rechazado'
+                            ? 'bg-white/25 text-white'
+                            : 'border-2 border-gray-400 text-gray-500 dark:border-slate-500 dark:text-slate-400'">
+                        <i class="fa-solid text-[10px]"
+                            :class="item.customer_approval_status !== 'Rechazado' ? 'fa-check' : 'fa-eye-slash'"></i>
+                    </span>
+
+                    <span>{{ quote.is_spanish_template ? 'Mostrar en cotización' : 'Show in quote' }}</span>
+                </label>
             </div>
         </div>
 

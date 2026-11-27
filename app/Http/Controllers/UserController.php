@@ -134,64 +134,172 @@ class UserController extends Controller
         }
 
         $employee = $user->employeeDetail;
-        $joinDate = Carbon::parse($employee->join_date);
-        $now = Carbon::now();
+        $joinDate = Carbon::parse($employee->join_date)->startOfDay();
+        $generatedAt = Carbon::now();
 
-        // Días laborales y salario diario
-        $workingDays = array_filter($employee->work_days ?? [], fn($d) => $d['works']);
-        $workingDaysCount = count($workingDays);
-        $dailySalary = $workingDaysCount > 0 ? $employee->week_salary / $workingDaysCount : 0;
+        // La liquidación se calcula con la fecha de baja registrada, no con la
+        // fecha en que se consulta el finiquito.
+        $terminationLog = TerminationLog::where('user_id', $user->id)
+            ->whereNull('reinstated_at')
+            ->latest('termination_date')
+            ->first()
+            ?? TerminationLog::where('user_id', $user->id)->latest('termination_date')->first();
+
+        $terminationDate = $terminationLog
+            ? Carbon::parse($terminationLog->termination_date)->startOfDay()
+            : $generatedAt->copy()->startOfDay();
+
+        // El salario semanal cubre los 7 días de la semana (6 laborables y 1 de
+        // descanso), por lo que el salario diario siempre se obtiene entre 7.
+        $workingDays = collect($employee->work_days ?? [])
+            ->filter(fn ($day) => ! empty($day['works']))
+            ->values()
+            ->all();
+        $dailySalary = ((float) $employee->week_salary) / 7;
 
         // ---- Vacaciones pendientes ----
-        $vacationLogs = VacationLog::where('employee_detail_id', $employee->id)->latest('date')->get();
-        $workYears = $this->buildWorkYears($employee->join_date, $vacationLogs);
+        $vacationLogs = VacationLog::where('employee_detail_id', $employee->id)->get();
+        $workYears = $this->buildWorkYears($employee->join_date, $vacationLogs, $terminationDate);
         $currentPeriod = collect($workYears)->firstWhere('is_current', true) ?? collect($workYears)->first();
-        $availableDays = $currentPeriod['available_days'] ?? 0;
+
+        $completedYears = (int) $joinDate->diffInYears($terminationDate);
+        $currentPeriodStart = $currentPeriod
+            ? Carbon::parse($currentPeriod['start_date'])->startOfDay()
+            : $joinDate->copy()->addYears($completedYears);
+        $currentPeriodEnd = $currentPeriodStart->copy()->addYear()->subDay();
+        $currentPeriodEnd = $currentPeriodEnd->lt($terminationDate) ? $currentPeriodEnd : $terminationDate->copy();
+        $daysInCurrentPeriod = $currentPeriodStart->lte($currentPeriodEnd)
+            ? $currentPeriodStart->diffInDays($currentPeriodEnd) + 1
+            : 0;
+
+        $annualVacationDays = $this->getAnnualVacationDays($completedYears);
+        $proportionalVacationDays = $annualVacationDays * ($daysInCurrentPeriod / 365);
+
+        $takenDaysCurrentPeriod = abs($vacationLogs->filter(function ($log) use ($currentPeriodStart, $terminationDate) {
+            return Carbon::parse($log->date)->between($currentPeriodStart, $terminationDate->copy()->endOfDay());
+        })->where('type', 'taken')->sum('days'));
+
+        $currentPeriodAvailable = max(
+            $proportionalVacationDays - $takenDaysCurrentPeriod,
+            (float) ($currentPeriod['available_days'] ?? 0)
+        );
+
+        $priorAvailableDays = collect($workYears)
+            ->reject(fn ($period) => $currentPeriod && $period['start_date'] === $currentPeriod['start_date'])
+            ->sum('available_days');
+
+        $availableDays = $priorAvailableDays + $currentPeriodAvailable;
         $vacationPay = max(0, $availableDays * $dailySalary);
         $vacationPremium = $vacationPay * 0.25;
 
         // ---- Parte proporcional de aguinaldo ----
-        $lastAnniversary = Carbon::create($now->year, $joinDate->month, $joinDate->day);
-        if ($lastAnniversary->gt($now)) {
+        $lastAnniversary = Carbon::create($terminationDate->year, $joinDate->month, $joinDate->day)->startOfDay();
+        if ($lastAnniversary->gt($terminationDate)) {
             $lastAnniversary->subYear();
         }
-        $daysSinceAnniversary = $lastAnniversary->diffInDays($now);
+        // Se cuentan los días completos desde la última anualidad hasta la baja.
+        $daysSinceAnniversary = $lastAnniversary->diffInDays($terminationDate) + 1;
         $aguinaldoProportional = 15 * $dailySalary * ($daysSinceAnniversary / 365);
 
-        // ---- Nómina pendiente (periodo abierto actual) ----
-        $openPayroll = Payroll::where('status', 'Abierta')->first();
-        $pendingPayroll = 0;
-        $payrollWeek = null;
-        if ($openPayroll) {
-            $payrollController = app(PayrollController::class);
-            $payrollData = $payrollController->calculatePayrollData($openPayroll, collect([$employee]));
-            $pendingPayroll = $payrollData->first()['summary']['total_to_pay'] ?? 0;
-            $payrollWeek = [
-                'start_date' => $openPayroll->start_date,
-                'end_date'   => $openPayroll->end_date,
-            ];
+        // ---- Días laborados no pagados ----
+        // Se toma el periodo de nómina que contiene la fecha de baja y se cuentan
+        // únicamente los días laborables trabajados desde su inicio.
+        $payrollPeriod = Payroll::whereDate('start_date', '<=', $terminationDate->toDateString())
+            ->whereDate('end_date', '>=', $terminationDate->toDateString())
+            ->latest('start_date')
+            ->first();
+
+        if ($payrollPeriod) {
+            $pendingPeriodStart = Carbon::parse($payrollPeriod->start_date)->startOfDay();
+        } else {
+            $lastPayroll = Payroll::whereDate('end_date', '<', $terminationDate->toDateString())
+                ->latest('end_date')
+                ->first();
+            $pendingPeriodStart = $lastPayroll
+                ? Carbon::parse($lastPayroll->end_date)->addDay()->startOfDay()
+                : $terminationDate->copy();
         }
 
+        $pendingPeriodEnd = $terminationDate->copy();
+        $pendingWorkedDays = $this->countWorkingDays($pendingPeriodStart, $pendingPeriodEnd, $workingDays);
+        $pendingPayroll = $pendingWorkedDays * $dailySalary;
+
         // ---- Totales ----
-        $totalSettlement = $vacationPay + $vacationPremium + $aguinaldoProportional + $pendingPayroll;
+        $subtotalSettlement = $vacationPay + $vacationPremium + $aguinaldoProportional + $pendingPayroll;
+        $adjustment = round(ceil(round($subtotalSettlement, 2)) - round($subtotalSettlement, 2), 2);
+        $totalSettlement = round($subtotalSettlement + $adjustment, 2);
 
         return inertia('User/Settlement', [
             'user' => $user,
             'settlement' => [
-                'daily_salary'           => round($dailySalary, 2),
-                'join_date'              => $joinDate->toDateString(),
-                'current_date'           => $now->toDateString(),
-                'years_of_service'       => $joinDate->diffInYears($now),
+                'weekly_salary'           => round((float) $employee->week_salary, 2),
+                'daily_salary'            => round($dailySalary, 2),
+                'join_date'               => $joinDate->toDateString(),
+                'termination_date'        => $terminationDate->toDateString(),
+                'generated_at'            => $generatedAt->toDateString(),
+                'current_date'            => $generatedAt->toDateString(),
+                'years_of_service'        => round($joinDate->floatDiffInYears($terminationDate), 2),
                 'available_vacation_days' => round($availableDays, 2),
+                'proportional_vacation_days' => round($proportionalVacationDays, 2),
                 'vacation_pay'            => round($vacationPay, 2),
                 'vacation_premium'        => round($vacationPremium, 2),
                 'days_since_anniversary'  => $daysSinceAnniversary,
                 'aguinaldo_proportional'  => round($aguinaldoProportional, 2),
+                'pending_worked_days'     => $pendingWorkedDays,
+                'pending_period_start'    => $pendingPeriodStart->toDateString(),
+                'pending_period_end'      => $pendingPeriodEnd->toDateString(),
                 'pending_payroll'         => round($pendingPayroll, 2),
-                'payroll_week'            => $payrollWeek,
-                'total_settlement'        => round($totalSettlement, 2),
+                'payroll_week'            => [
+                    'start_date' => $pendingPeriodStart->toDateString(),
+                    'end_date'   => $pendingPeriodEnd->toDateString(),
+                ],
+                'subtotal'                => round($subtotalSettlement, 2),
+                'adjustment'              => $adjustment,
+                'total_settlement'        => $totalSettlement,
             ],
         ]);
+    }
+
+    /**
+     * Cuenta los días laborables entre dos fechas (inclusive) según el horario
+     * semanal del empleado.
+     */
+    private function countWorkingDays(Carbon $start, Carbon $end, array $workingDays): int
+    {
+        if ($end->lt($start)) {
+            return 0;
+        }
+
+        $dayMap = [
+            'Domingo' => Carbon::SUNDAY,
+            'Lunes' => Carbon::MONDAY,
+            'Martes' => Carbon::TUESDAY,
+            'Miércoles' => Carbon::WEDNESDAY,
+            'Jueves' => Carbon::THURSDAY,
+            'Viernes' => Carbon::FRIDAY,
+            'Sábado' => Carbon::SATURDAY,
+        ];
+
+        $activeWeekdays = collect($workingDays)
+            ->map(fn ($day) => $dayMap[$day['day'] ?? ''] ?? null)
+            ->filter(fn ($day) => $day !== null)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($activeWeekdays)) {
+            $activeWeekdays = [Carbon::MONDAY, Carbon::TUESDAY, Carbon::WEDNESDAY, Carbon::THURSDAY, Carbon::FRIDAY];
+        }
+
+        $days = 0;
+
+        for ($date = $start->copy(); $date->lte($end); $date->addDay()) {
+            if (in_array($date->dayOfWeek, $activeWeekdays, true)) {
+                $days++;
+            }
+        }
+
+        return $days;
     }
 
     /**
@@ -367,11 +475,13 @@ class UserController extends Controller
      * Build work-year periods based on the employee's join date and assign
      * vacation logs to their corresponding period.
      */
-    private function buildWorkYears($joinDate, $vacationLogs): array
+    private function buildWorkYears($joinDate, $vacationLogs, ?Carbon $referenceDate = null): array
     {
         // Acepta tanto Carbon como string; normaliza a Carbon con fecha pura (sin hora)
         $joinDate = Carbon::parse($joinDate)->startOfDay();
-        $now = Carbon::now()->startOfDay();
+        $now = $referenceDate
+            ? Carbon::parse($referenceDate)->startOfDay()
+            : Carbon::now()->startOfDay();
 
         $periodStart = $joinDate->copy();
         $yearNumber = 1;

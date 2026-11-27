@@ -313,6 +313,16 @@
 
                         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
                             <TextInput v-if="form.type === 'venta'" label="OCE (Orden Compra Externa)" :error="form.errors.oce_name" v-model="form.oce_name" />
+
+                            <div v-if="form.type === 'venta'">
+                                <InputLabel value="Estatus de OCE" />
+                                <el-select v-model="form.oce_status" placeholder="Selecciona el estatus" clearable class="!w-full">
+                                    <el-option label="NO MANEJA OC" value="NO MANEJA OC" />
+                                    <el-option label="EN ESPERA DE OC" value="EN ESPERA DE OC" />
+                                    <el-option label="ENTREGA OC VS FACTURA" value="ENTREGA OC VS FACTURA" />
+                                </el-select>
+                                <InputError :message="form.errors.oce_status" />
+                            </div>
                             
                             <div>
                                 <InputLabel value="Moneda general*" />
@@ -340,6 +350,14 @@
 
                             <div class="col-span-full">
                                 <TextInput :label="form.type === 'muestra' ? 'Notas adicionales de la Orden de Venta' : 'Notas generales'" v-model="form.notes" :error="form.errors.notes" :isTextarea="true" :placeholder="form.type === 'muestra' ? 'Notas adicionales de la orden (opcional). Ej. motivo del regalo, referencia de la muestra, indicaciones para facturación...' : 'Orden de compra, Sucursal, Indicar si hay algun convenio especial para esta venta o cualquier detalle relevante para su facturación.'" />
+                            </div>
+
+                            <div class="col-span-full">
+                                <TextInput label="Datos para pie de factura" v-model="form.invoice_footer" :error="form.errors.invoice_footer" :isTextarea="true" placeholder="Texto que aparecerá exclusivamente en el pie de la factura..." />
+                            </div>
+
+                            <div class="col-span-full">
+                                <TextInput label="Observaciones de facturación" v-model="form.invoice_observations" :error="form.errors.invoice_observations" :isTextarea="true" placeholder="Ej. El cliente quiere 2 facturas; se factura una parte ahora y la otra en un mes..." />
                             </div>
                             
                             <label v-if="form.type === 'venta'" class="flex items-center">
@@ -571,11 +589,14 @@ export default {
                 contact_id: null,
                 type: 'venta',
                 oce_name: '',
+                oce_status: '',
                 order_via: '',
                 freight_option: 'Por cuenta del cliente',
                 freight_cost: 0,
                 tooling_cost: '',
                 notes: '',
+                invoice_footer: '',
+                invoice_observations: '',
                 currency: 'MXN',
                 is_high_priority: false,
                 has_low_price: false, 

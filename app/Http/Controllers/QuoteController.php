@@ -14,12 +14,14 @@ use App\Services\BranchGroupService;
 use App\Traits\RecordsAuthorizationAudit;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 
 class QuoteController extends Controller
 {
@@ -66,7 +68,7 @@ class QuoteController extends Controller
         // NOTA IMPORTANTE: Cambiamos 'products' por 'quoteProducts.product' para que traiga
         // la relación correcta (incluso los custom) y no ignore los productos "al vuelo".
         // Recuerda ajustar la vista Index si accede directo a 'products'.
-        $quotes = $query->with(['branch:id,name,status', 'user:id,name', 'sale:id', 'authorizedBy:id,name', 'quoteProducts.product:id,name,cost'])
+        $quotes = $query->with(['branch:id,name,status', 'user:id,name', 'sale:id', 'authorizedBy:id,name', 'quoteProducts.product:id,name,cost', 'quoteProducts.media'])
             ->latest()
             ->paginate(20)
             ->withQueryString();
@@ -174,7 +176,10 @@ class QuoteController extends Controller
             'products.*.customization_details' => 'nullable|array',
             'products.*.has_low_price' => 'nullable|boolean',
             'products.*.low_price_reason' => 'nullable|string',
+            'products.*.low_price_evidence' => 'nullable|file|image|max:4096',
         ]);
+
+        $this->validateLowPriceEvidence($request, false);
 
         $quote = null;
 
@@ -230,6 +235,12 @@ class QuoteController extends Controller
 
                 if ($isCustom && isset($product['image']) && $product['image'] instanceof \Illuminate\Http\UploadedFile) {
                     $quoteProduct->addMedia($product['image'])->toMediaCollection('custom_product_images');
+                }
+
+                if (filter_var($product['has_low_price'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                    && isset($product['low_price_evidence'])
+                    && $product['low_price_evidence'] instanceof UploadedFile) {
+                    $quoteProduct->addMedia($product['low_price_evidence'])->toMediaCollection('low_price_evidence');
                 }
             }
             
@@ -431,7 +442,10 @@ class QuoteController extends Controller
             'products.*.unit_price' => 'required|numeric|min:0',
             'products.*.has_low_price' => 'nullable|boolean',
             'products.*.low_price_reason' => 'nullable|string',
+            'products.*.low_price_evidence' => 'nullable|file|image|max:4096',
         ]);
+
+        $this->validateLowPriceEvidence($request, true);
 
         $newQuote = null;
         $requiresReauthorization = false;
@@ -513,6 +527,17 @@ class QuoteController extends Controller
                         $oldQp = QuoteProduct::find($product['quote_product_id']);
                         if ($oldQp && $oldQp->hasMedia('custom_product_images')) {
                             $oldQp->getFirstMedia('custom_product_images')->copy($quoteProduct, 'custom_product_images');
+                        }
+                    }
+                }
+
+                if (filter_var($product['has_low_price'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                    if (isset($product['low_price_evidence']) && $product['low_price_evidence'] instanceof UploadedFile) {
+                        $quoteProduct->addMedia($product['low_price_evidence'])->toMediaCollection('low_price_evidence');
+                    } elseif (!empty($product['quote_product_id'])) {
+                        $oldQp = QuoteProduct::find($product['quote_product_id']);
+                        if ($oldQp && $oldQp->hasMedia('low_price_evidence')) {
+                            $oldQp->getFirstMedia('low_price_evidence')->copy($quoteProduct, 'low_price_evidence');
                         }
                     }
                 }
@@ -705,7 +730,7 @@ class QuoteController extends Controller
         $query = $request->input('query');
         
         // Se agregaron exactamente las mismas relaciones y withCount que en el método index()
-        $quotes = Quote::with(['branch:id,name,status', 'user:id,name', 'sale:id', 'authorizedBy:id,name', 'quoteProducts.product:id,name,cost'])
+        $quotes = Quote::with(['branch:id,name,status', 'user:id,name', 'sale:id', 'authorizedBy:id,name', 'quoteProducts.product:id,name,cost', 'quoteProducts.media'])
             ->withCount('allVersions')
             ->where('is_active', true) // <-- Aseguramos que el resultado final SIEMPRE sea la versión activa
             ->latest()
@@ -866,5 +891,40 @@ class QuoteController extends Controller
             'message' => 'Aviso de condiciones de pago actualizado.',
             'payment_terms_notice' => $quote->payment_terms_notice,
         ]);
+    }
+
+    /**
+     * Exige justificación y evidencia fotográfica cuando alguna partida tiene
+     * el precio por debajo del mínimo permitido.
+     */
+    private function validateLowPriceEvidence(Request $request, bool $allowExisting): void
+    {
+        foreach ($request->input('products', []) as $index => $product) {
+            if (! filter_var($product['has_low_price'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                continue;
+            }
+
+            if (blank($product['low_price_reason'] ?? null)) {
+                throw ValidationException::withMessages([
+                    "products.{$index}.low_price_reason" => 'La justificación del precio bajo es obligatoria.',
+                ]);
+            }
+
+            if ($request->hasFile("products.{$index}.low_price_evidence")) {
+                continue;
+            }
+
+            if ($allowExisting && ! empty($product['quote_product_id'])) {
+                $existing = QuoteProduct::find($product['quote_product_id']);
+
+                if ($existing && $existing->hasMedia('low_price_evidence')) {
+                    continue;
+                }
+            }
+
+            throw ValidationException::withMessages([
+                "products.{$index}.low_price_evidence" => 'Adjunta la evidencia fotográfica del precio bajo.',
+            ]);
+        }
     }
 }

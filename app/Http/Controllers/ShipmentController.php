@@ -460,9 +460,16 @@ class ShipmentController extends Controller
             ? 'shipment-received-evidence'
             : 'shipment-evidence';
 
+        $uploaderProperties = [
+            'uploaded_by_id' => $request->user()?->id,
+            'uploaded_by_name' => $request->user()?->name,
+        ];
+
         if ($request->hasFile('evidence_files')) {
             foreach ($request->file('evidence_files') as $file) {
-                $shipment->addMedia($file)->toMediaCollection($collection);
+                $shipment->addMedia($file)
+                    ->withCustomProperties($uploaderProperties)
+                    ->toMediaCollection($collection);
             }
         }
 

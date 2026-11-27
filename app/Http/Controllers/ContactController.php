@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Branch;
 use App\Models\Contact;
 use App\Models\Setting;
 use Illuminate\Http\Request;
@@ -195,6 +196,20 @@ class ContactController extends Controller
     {
         // Usamos una transacción por si falla la eliminación de detalles.
         DB::transaction(function () use ($contact) {
+            $contactable = $contact->contactable;
+
+            // Si es un contacto de cliente, sus órdenes, autorizaciones y ventas
+            // pasan a otro contacto del mismo cliente para no romper esos documentos.
+            if ($contactable instanceof Branch) {
+                $replacementContactId = $contactable->contacts()
+                    ->whereKeyNot($contact->id)
+                    ->orderByDesc('is_primary')
+                    ->orderBy('id')
+                    ->value('id');
+
+                $contact->detachReferences($replacementContactId);
+            }
+
             $contact->details()->delete();
             $contact->delete();
         });
