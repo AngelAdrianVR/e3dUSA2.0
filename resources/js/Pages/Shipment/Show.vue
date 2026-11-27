@@ -36,12 +36,24 @@
         </header>
 
         <!-- === CONTENIDO PRINCIPAL === -->
-        <main class="grid grid-cols-1 lg:grid-cols-3 gap-5 mt-3 dark:text-white">
+        <main class="grid grid-cols-1 lg:grid-cols-3 gap-5 mt-3 dark:text-white items-start">
+            <!-- === STEPPER DE ESTADO + CHECKLIST DEL PROCESO === -->
+            <!-- Al desplegar el checklist ocupa todo el ancho y la columna derecha baja. -->
+            <div
+                class="lg:row-start-1 transition-all duration-500"
+                :class="stepperExpanded ? 'lg:col-span-3' : 'lg:col-span-1'"
+            >
+                <Stepper
+                    v-model:expanded="stepperExpanded"
+                    :currentStatus="sampleDisplayStatus"
+                    :steps="progressSteps"
+                    :treatCurrentAsCompleted="sale.type === 'muestra'"
+                    :checklist="saleChecklist"
+                />
+            </div>
+
             <!-- COLUMNA IZQUIERDA -->
-            <div class="lg:col-span-1 space-y-4">
-                <!-- === STEPPER DE ESTADO === -->
-                <Stepper :currentStatus="sampleDisplayStatus" :steps="progressSteps" :treatCurrentAsCompleted="sale.type === 'muestra'" />
-                
+            <div class="lg:col-span-1 lg:row-start-2 space-y-4">
                 <!-- Componente Refactorizado: Detalles de la Órden -->
                 <OrderDetailsCard :sale="sale" />
 
@@ -53,7 +65,12 @@
             </div>
 
             <!-- COLUMNA DERECHA: ENVÍOS -->
-            <div class="lg:col-span-2 space-y-2 max-h-[calc(100vh-200px)] overflow-y-auto pr-2 pb-10 custom-scrollbar">
+            <div
+                class="lg:col-span-2 space-y-2 max-h-[calc(100vh-200px)] overflow-y-auto pr-2 pb-10 custom-scrollbar"
+                :class="stepperExpanded
+                    ? 'lg:row-start-2 lg:row-span-1'
+                    : 'lg:row-start-1 lg:row-span-2'"
+            >
                 <div v-if="!sale.shipments?.length" class="bg-white dark:bg-slate-800/50 shadow-lg rounded-lg p-4 min-h-[300px] flex items-center justify-center">
                      <div class="text-center text-gray-500 dark:text-gray-400 py-10">
                         <i class="fa-solid fa-box-open text-3xl mb-3"></i>
@@ -340,6 +357,7 @@ import ShipmentProgressCard from "@/Components/MyComponents/ShipmentProgressCard
 import ProductionSummaryCard from "@/Components/MyComponents/ProductionSummaryCard.vue";
 import ShipmentAccordion from "@/Components/MyComponents/ShipmentAccordion.vue";
 import ShipmentLabel from "@/Components/MyComponents/ShipmentLabel.vue";
+import { buildSaleProcessChecklist } from "@/Composables/saleProcessChecklist.js";
 
 import { Link, router, useForm } from "@inertiajs/vue3";
 import { ElMessage } from 'element-plus';
@@ -392,6 +410,8 @@ export default {
             },
             printLabelsData: [],
             saleSteps: ['Autorizada', 'En Proceso', 'En Producción', 'Preparando Envío', 'Enviada'],
+            // Checklist del proceso: desplegado a todo el ancho de la pantalla.
+            stepperExpanded: false,
             showGuideModal: false,
             guideForm: useForm({
                 shipment_id: null,
@@ -436,6 +456,13 @@ export default {
             }
 
             return this.saleSteps;
+        },
+        // Checklist completo del proceso (mismas etapas que en los detalles de la orden).
+        saleChecklist() {
+            return buildSaleProcessChecklist(this.sale, {
+                linkedSampleTracking: this.linkedSampleTracking,
+                sampleStatus: this.sampleDisplayStatus,
+            });
         },
         assignedQuantities() {
             const totals = {};

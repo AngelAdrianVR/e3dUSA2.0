@@ -168,6 +168,10 @@ class ShipmentController extends Controller
             'user:id,name', 
             // Se usa en la etiqueta de envío para mostrar el folio de factura de la venta.
             'invoices:id,sale_id,folio',
+            // Datos del checklist del proceso (autorización, testigos, facturación y producción).
+            'media',
+            'invoiceDocuments',
+            'productions.tasks',
             'shipments' => function ($query) {
                 $query->with([
                     'shipmentProducts.saleProduct.product:id,name,code,measure_unit,product_type,archived_at',

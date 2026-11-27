@@ -137,12 +137,24 @@
         </div>
 
         <!-- === CONTENIDO PRINCIPAL === -->
-        <main class="grid grid-cols-1 lg:grid-cols-3 gap-5 mt-3 dark:text-white">
-            <!-- COLUMNA IZQUIERDA -->
-            <div class="lg:col-span-1 space-y-4">
-                <!-- === STEPPER DE ESTADO === -->
-                <Stepper :currentStatus="sampleDisplayStatus" :steps="progressSteps" :treatCurrentAsCompleted="sale.type === 'muestra'" />
+        <main class="grid grid-cols-1 lg:grid-cols-3 gap-5 mt-3 dark:text-white items-start">
+            <!-- === STEPPER DE ESTADO + CHECKLIST DEL PROCESO === -->
+            <!-- Al desplegar el checklist ocupa todo el ancho y la columna derecha baja. -->
+            <div
+                class="lg:row-start-1 transition-all duration-500"
+                :class="stepperExpanded ? 'lg:col-span-3' : 'lg:col-span-1'"
+            >
+                <Stepper
+                    v-model:expanded="stepperExpanded"
+                    :currentStatus="sampleDisplayStatus"
+                    :steps="progressSteps"
+                    :treatCurrentAsCompleted="sale.type === 'muestra'"
+                    :checklist="saleChecklist"
+                />
+            </div>
 
+            <!-- COLUMNA IZQUIERDA -->
+            <div class="lg:col-span-1 lg:row-start-2 space-y-4">
                 <!-- Card de Información de la Órden -->
                 <div class="bg-white dark:bg-slate-800/50 shadow-lg rounded-lg p-5">
                     <h3 class="text-lg font-semibold border-b dark:border-gray-600 pb-3 mb-4">Detalles de la Órden</h3>
@@ -391,7 +403,12 @@
             </div>
 
             <!-- COLUMNA DERECHA: PRODUCTOS Y CAMBIOS -->
-            <div class="lg:col-span-2">
+            <div
+                class="lg:col-span-2"
+                :class="stepperExpanded
+                    ? 'lg:row-start-2 lg:row-span-1'
+                    : 'lg:row-start-1 lg:row-span-2'"
+            >
                 <div class="bg-white dark:bg-slate-800/50 shadow-lg rounded-lg p-4 min-h-[300px]">
                     
                     <!-- TABS HEADER -->
@@ -1161,6 +1178,7 @@ import DialogModal from "@/Components/DialogModal.vue";
 import BranchInfoTooltip from "@/Components/MyComponents/BranchInfoTooltip.vue"; // <-- NUEVO COMPONENTE
 import ShippingTrackingCard from "@/Components/MyComponents/ShippingTrackingCard.vue"; // <-- Tarjeta de envío reutilizable
 import AuthorizedOrderLockedModal from "@/Components/MyComponents/AuthorizedOrderLockedModal.vue";
+import { buildSaleProcessChecklist } from "@/Composables/saleProcessChecklist.js";
 import { useForm, router } from "@inertiajs/vue3";
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Link } from "@inertiajs/vue3";
@@ -1206,6 +1224,8 @@ export default {
             selectedSale: this.sale.id,
             salesList: [],
             loadingSales: false,
+            // Checklist del proceso: desplegado a todo el ancho de la pantalla.
+            stepperExpanded: false,
             showConfirmModal: false,
             showEditBlockedModal: false,
             showUnauthorizeModal: false,
@@ -1282,6 +1302,18 @@ export default {
             }
 
             return this.sale.type === 'stock' ? this.stockSteps : this.saleSteps;
+        },
+        /*
+         * Checklist del proceso para el stepper. Agrupa todas las etapas de la orden
+         * (autorización, producción, testigos, facturación, envío y cierre) y marca
+         * cada paso según la información ya registrada, para ver qué falta para el 100%.
+         */
+        saleChecklist() {
+            return buildSaleProcessChecklist(this.sale, {
+                linkedSampleTracking: this.linkedSampleTracking,
+                sampleStatus: this.sampleDisplayStatus,
+                sampleStatusSteps: this.sampleStatusSteps,
+            });
         },
         // Etiqueta del tipo de orden
         typeLabel() {

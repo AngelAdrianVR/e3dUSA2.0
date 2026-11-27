@@ -99,9 +99,16 @@ class SaleController extends Controller
                         'quote:id,root_quote_id', // Para obtener el root_quote_id de la cotización padre
                         'productExchanges.returnedProduct:id,name',
                         'productExchanges.newProduct:id,name',
-                        'shipments:id,sale_id,status,shipping_company,tracking_guide,promise_date'
+                        // Datos del checklist de avance: testigos/OCE, facturas y producción.
+                        'media',
+                        'invoiceDocuments',
+                        'productions.tasks',
+                        'shipments' => function ($shipmentQuery) {
+                            $shipmentQuery->select('id', 'sale_id', 'status', 'shipping_company', 'tracking_guide', 'promise_date')
+                                ->with('media');
+                        },
                     ])
-                    ->select('id', 'currency', 'branch_id', 'quote_id', 'user_id', 'invoice_id', 'type', 'status', 'total_amount', 'created_at', 'is_high_priority', 'authorized_user_name', 'authorized_at', 'pre_invoice_folio', 'stamped_invoice_folio', 'billing_status', 'promise_date')
+                    ->select('id', 'currency', 'branch_id', 'quote_id', 'user_id', 'invoice_id', 'type', 'status', 'oce_status', 'total_amount', 'created_at', 'is_high_priority', 'authorized_user_name', 'authorized_at', 'pre_invoice_folio', 'stamped_invoice_folio', 'billing_status', 'promise_date')
                     ->latest() 
                     ->paginate(15) 
                     ->withQueryString();
@@ -138,12 +145,15 @@ class SaleController extends Controller
 
         // Seguimiento de muestra vinculado (para órdenes de tipo muestra/regalo: MUE-xxxx)
         $sampleTrackingBySale = SampleTracking::whereIn('sale_id', $sales->pluck('id'))
-            ->select('id', 'sale_id')
+            ->select('id', 'sale_id', 'status', 'will_be_returned')
             ->get()
             ->keyBy('sale_id');
 
         $sales->each(function ($sale) use ($sampleTrackingBySale) {
-            $sale->sample_tracking_id = $sampleTrackingBySale->get($sale->id)?->id;
+            $tracking = $sampleTrackingBySale->get($sale->id);
+            $sale->sample_tracking_id = $tracking?->id;
+            $sale->sample_tracking_status = $tracking?->status;
+            $sale->sample_tracking_will_be_returned = $tracking?->will_be_returned;
         });
         
         return Inertia::render('Sale/Index', [
@@ -1535,7 +1545,14 @@ class SaleController extends Controller
                 // Agregamos las relaciones necesarias para el tooltip de cambios
                 'productExchanges.returnedProduct:id,name',
                 'productExchanges.newProduct:id,name',
-                'shipments:id,sale_id,status,shipping_company,tracking_guide,promise_date'
+                // Datos del checklist de avance: testigos/OCE, facturas y producción.
+                'media',
+                'invoiceDocuments',
+                'productions.tasks',
+                'shipments' => function ($shipmentQuery) {
+                    $shipmentQuery->select('id', 'sale_id', 'status', 'shipping_company', 'tracking_guide', 'promise_date')
+                        ->with('media');
+                }
             ])
             ->latest()
             ->where(function ($q) use ($query) {
@@ -1548,7 +1565,7 @@ class SaleController extends Controller
                     $userquery->where('name', 'like', "%{$query}%");
                 });
             })
-            ->select('id', 'currency', 'branch_id', 'quote_id', 'user_id', 'type', 'status', 'total_amount', 'created_at', 'is_high_priority', 'authorized_user_name', 'authorized_at', 'pre_invoice_folio', 'stamped_invoice_folio', 'billing_status', 'promise_date')
+            ->select('id', 'currency', 'branch_id', 'quote_id', 'user_id', 'type', 'status', 'oce_status', 'total_amount', 'created_at', 'is_high_priority', 'authorized_user_name', 'authorized_at', 'pre_invoice_folio', 'stamped_invoice_folio', 'billing_status', 'promise_date')
             ->get();
 
         // Misma lógica del index: root_quote_id para mostrar, active version para enlazar
@@ -1581,12 +1598,15 @@ class SaleController extends Controller
 
         // Seguimiento de muestra vinculado (para órdenes de tipo muestra/regalo: MUE-xxxx)
         $sampleTrackingBySale = SampleTracking::whereIn('sale_id', $sales->pluck('id'))
-            ->select('id', 'sale_id')
+            ->select('id', 'sale_id', 'status', 'will_be_returned')
             ->get()
             ->keyBy('sale_id');
 
         $sales->each(function ($sale) use ($sampleTrackingBySale) {
-            $sale->sample_tracking_id = $sampleTrackingBySale->get($sale->id)?->id;
+            $tracking = $sampleTrackingBySale->get($sale->id);
+            $sale->sample_tracking_id = $tracking?->id;
+            $sale->sample_tracking_status = $tracking?->status;
+            $sale->sample_tracking_will_be_returned = $tracking?->will_be_returned;
         });
 
         return response()->json(['items' => $sales], 200);

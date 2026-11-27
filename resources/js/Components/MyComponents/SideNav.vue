@@ -979,6 +979,13 @@ export default {
         },
     },
     mounted() {
+        // Permite abrir los modales globales desde el menú móvil.
+        window.addEventListener('open-carpet-calculator', this.openCarpetCalculator);
+        window.addEventListener('open-report-modal', this.openReportModal);
+    },
+    beforeUnmount() {
+        window.removeEventListener('open-carpet-calculator', this.openCarpetCalculator);
+        window.removeEventListener('open-report-modal', this.openReportModal);
     }
 }
 </script>

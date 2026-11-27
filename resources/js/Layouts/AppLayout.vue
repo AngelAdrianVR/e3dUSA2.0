@@ -28,7 +28,6 @@ const isDarkMode = ref(localStorage.getItem('darkMode') === 'true');
 const darkModeSwitch = ref(localStorage.getItem('darkMode') === 'true');
 const isFocused = ref(false);
 const searchInput = ref(null);
-const unseenMessages = ref(null);
 
 // Usamos el nuevo composable para obtener los menús
 const { menus } = useNavigation(route);
@@ -226,20 +225,21 @@ const logout = () => {
     router.post(route('logout'));
 };
 
-const getUnseenMessages = async () => {
-    try {
-        const response = await axios.post(route("users.get-unseen-messages"));
+/*
+ * Acciones del menú móvil que abren modales globales (montados en el SideNav):
+ * cotizador de alfombras y reporte de errores/sugerencias.
+ */
+const handleMobileMenuAction = (action) => {
+    showingNavigationDropdown.value = false;
 
-        if (response.status === 200) {
-            unseenMessages.value = response.data.count;
-        }
-    } catch (error) {
-        console.log(error);
+    if (action === 'carpet-calculator') {
+        window.dispatchEvent(new CustomEvent('open-carpet-calculator'));
+    } else if (action === 'report') {
+        window.dispatchEvent(new CustomEvent('open-report-modal'));
     }
 };
 
 onMounted(() => {
-    getUnseenMessages();
     document.documentElement.classList.toggle('dark', isDarkMode.value);
 
     // Verificar si hay actualización pendiente al cargar
@@ -414,23 +414,6 @@ onMounted(() => {
                                     </el-tooltip>
                                 </div>
 
-                                <!-- chat -->
-                                <!--
-                                <div class="rounded-lg hover:bg-gray-100 dark:hover:bg-slate-700 relative">
-                                    <el-tooltip v-if="$page.props.auth.user?.permissions?.includes('Chatear')"
-                                        content="Chat" placement="bottom">
-                                        <a :href="route('chatify')" target="_blank"
-                                            class="size-14 flex justify-center items-center p-3">
-                                            <img src="/images/chat_3d.webp" alt="" class="w-full">
-                                        </a>
-                                    </el-tooltip>
-                                    <div v-if="unseenMessages > 0"
-                                        class="absolute bottom-2 right-2 bg-secondary text-white w-4 h-4 flex items-center justify-center text-[10px] rounded-full">
-                                        {{ unseenMessages }}
-                                    </div>
-                                </div>
-                                -->
-
                                 <!-- ============================= -->
                                 <!-- NUEVO: Notificaciones TAREAS  -->
                                 <!-- ============================= -->
@@ -558,21 +541,6 @@ onMounted(() => {
                                     </el-tooltip>
                                 </div>
 
-                                <!-- chat -->
-                                <div class="rounded-lg hover:bg-gray-100 dark:hover:bg-slate-700 relative">
-                                    <el-tooltip v-if="$page.props.auth.user?.permissions?.includes('Chatear')"
-                                        content="Chat" placement="bottom">
-                                        <a :href="route('chatify')" target="_blank"
-                                            class="size-14 flex justify-center items-center p-3">
-                                            <img src="/images/chat_3d.webp" alt="" class="w-full">
-                                        </a>
-                                    </el-tooltip>
-                                    <div v-if="unseenMessages > 0"
-                                        class="absolute bottom-2 right-2 bg-secondary text-white w-4 h-4 flex items-center justify-center text-[10px] rounded-full">
-                                        {{ unseenMessages }}
-                                    </div>
-                                </div>
-
                                 <!-- ============================= -->
                                 <!-- NUEVO: Notificaciones TAREAS  -->
                                 <!-- ============================= -->
@@ -649,17 +617,25 @@ onMounted(() => {
                                         tarea en proceso
                                     </span>
                                     <template v-if="menu.dropdown" #content>
-                                        <Link v-for="option in menu.options.filter(opt => opt.show)" 
-                                            :key="option.label" 
-                                            :href="option.route ? route(option.route) : '#'"
-                                            @click="showingNavigationDropdown = false"
-                                            class="block w-full py-2 px-3 text-sm rounded-md transition-colors"
-                                            :class="option.active 
-                                                ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-zinc-800/50 font-semibold' 
-                                                : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-zinc-800'"
-                                        >
-                                            {{ option.label }}
-                                        </Link>
+                                        <template v-for="option in menu.options.filter(opt => opt.show)" :key="option.label">
+                                            <Link v-if="option.route"
+                                                :href="route(option.route)"
+                                                @click="showingNavigationDropdown = false"
+                                                class="block w-full py-2 px-3 text-sm rounded-md transition-colors"
+                                                :class="option.active
+                                                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-zinc-800/50 font-semibold'
+                                                    : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-zinc-800'"
+                                            >
+                                                {{ option.label }}
+                                            </Link>
+                                            <button v-else-if="option.action"
+                                                type="button"
+                                                @click="handleMobileMenuAction(option.action)"
+                                                class="block w-full py-2 px-3 text-sm rounded-md transition-colors text-left text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-zinc-800"
+                                            >
+                                                {{ option.label }}
+                                            </button>
+                                        </template>
                                     </template>
                                 </MobileNavLink>
                             </div>

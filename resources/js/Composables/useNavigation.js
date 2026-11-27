@@ -13,6 +13,28 @@ export function useNavigation(route) {
     // Helper function to safely check for user permissions.
     const can = (permission) => page.props.auth.user?.permissions?.includes(permission) ?? false;
 
+    /*
+     * El módulo de requisiciones acepta permisos granulares o los definidos en la
+     * especificación (almacén, compras, gerencia, pagos). Misma regla que el SideNav.
+     */
+    const canAccessRequisitions = () => {
+        const permissions = page.props.auth.user?.permissions ?? [];
+        const accepted = [
+            'Ver requisiciones de compra',
+            'Crear requisiciones de compra',
+            'Editar requisiciones de compra',
+            'Autorizar requisiciones de compra',
+            'Registrar pagos de requisiciones de compra',
+            'Gestionar arribos de requisiciones',
+            'Gestión de almacén',
+            'Gestión de compras',
+            'Gerencia de compras',
+            'Hacer pagos',
+        ];
+
+        return permissions.some((permission) => accepted.includes(permission));
+    };
+
     // The main navigation structure, returned as a computed property to ensure reactivity.
     const menus = computed(() => [
         {
@@ -54,9 +76,10 @@ export function useNavigation(route) {
                 { label: 'Órdenes de compra', route: 'purchases.index', active: route().current('purchases.*'), show: can('Ver ordenes de compra'), },
                 { label: 'Proyección de compras', route: 'stock-projection.index', active: route().current('stock-projection.*'), show: can('Ver proyección de compras'), },
                 { label: 'Productos con bajo stock', route: 'stock-reposition.index', active: route().current('stock-reposition.*'), show: can('Ver productos con bajo stock'), },
+                { label: 'Requisiciones', route: 'requisitions.index', active: route().current('requisitions.*'), show: canAccessRequisitions(), },
             ],
             dropdown: true,
-            show: can('Ver proveedores') || can('Ver ordenes de compra') || can('Ver proyección de compras') || can('Ver productos con bajo stock')
+            show: can('Ver proveedores') || can('Ver ordenes de compra') || can('Ver proyección de compras') || can('Ver productos con bajo stock') || canAccessRequisitions()
         },
         {
             label: 'Logistica',
@@ -84,7 +107,7 @@ export function useNavigation(route) {
                 { label: 'Dias festivos', route: 'holidays.index', active: route().current('holidays.*'), show: can('Ver dias festivos'), },
             ],
             dropdown: true,
-            show: can('Ver roles y permisos') || can('Ver bonos') || can('Ver dias festivos')
+            show: can('Ver roles y permisos') || can('Ver bonos') || can('Ver dias festivos') || can('Gestionar quioscos') || can('Ver solicitudes de tiempo adicional')
         },
         {
             label: 'Diseño',
@@ -119,17 +142,30 @@ export function useNavigation(route) {
         {
             label: 'Más',
             icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>',
-            active: route().current('machines.*') || route().current('production-costs.*') || route().current('manuals.*') || route().current('sample-trackings.*') || route().current('audits.*') || route().current('diagram.*'),
+            active: route().current('machines.*') || route().current('production-costs.*') || route().current('manuals.*') || route().current('sample-trackings.*') || route().current('audits.*') || route().current('stock-movements.*') || route().current('media-library.*') || route().current('diagram.*'),
             options: [
                 { label: 'Tutoriales y manuales', route: 'manuals.index', active: route().current('manuals.*'), show: can('Ver tutoriales y manuales'), },
                 { label: 'Máquinaria', route: 'machines.index', active: route().current('machines.*'), show: can('Ver maquinas'), },
                 { label: 'Procesos de producción', route: 'production-costs.index', active: route().current('production-costs.*'), show: can('Ver costos de produccion'), },
                 { label: 'Seguimiento de muestras', route: 'sample-trackings.index', active: route().current('sample-trackings.*'), show: can('Ver muestras'), },
                 { label: 'Historial de acciones', route: 'audits.index', active: route().current('audits.*'), show: can('Ver historial de acciones') },
+                { label: 'Movimientos de inventario', route: 'stock-movements.index', active: route().current('stock-movements.*'), show: can('Ver almacenes') },
+                { label: 'Biblioteca de medios', route: 'media-library.index', active: route().current('media-library.*'), show: true },
                 { label: 'Diagrama del proceso', route: 'diagram.index', active: route().current('diagram.*'), show: true },
+                { label: 'Cotizador de alfombras', action: 'carpet-calculator', show: true },
+                { label: 'Errores o sugerencias', action: 'report', show: true },
+                { label: 'Actualizaciones', route: 'admin.releases.index', active: route().current('admin.releases.*'), show: can('Gestionar actualizaciones') },
             ],
             dropdown: true,
             show: true
+        },
+        {
+            label: 'Configuración',
+            icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>',
+            route: route('settings.index'),
+            active: route().current('settings.*'),
+            dropdown: false,
+            show: can('Ver configuraciones'),
         },
     ]);
 
