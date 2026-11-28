@@ -134,10 +134,19 @@ class Sale extends Model implements HasMedia, Auditable
             ->values();
 
         foreach ($folios as $folio) {
-            $this->invoiceDocuments()->firstOrCreate([
-                'type' => $type,
-                'folio' => $folio,
-            ]);
+            $this->invoiceDocuments()->firstOrCreate(
+                [
+                    'type' => $type,
+                    'folio' => $folio,
+                ],
+                [
+                    // Los folios capturados con el selector "Folios Factura Timbrada"
+                    // no pertenecen a ninguna pre-factura: se registran como
+                    // independientes. Para vincularlos se usa la columna derecha
+                    // de su pre-factura correspondiente.
+                    'is_independent' => $type === SaleInvoiceDocument::TYPE_INVOICE,
+                ]
+            );
         }
     }
 
@@ -280,6 +289,36 @@ class Sale extends Model implements HasMedia, Auditable
     {
         $folios = $this->invoiceDocuments()
             ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+            ->pluck('folio');
+
+        if ($folios->isEmpty()) {
+            return false;
+        }
+
+        return $this->media()
+            ->whereIn('collection_name', ['invoice_pdf', 'invoice_xml'])
+            ->get()
+            ->contains(fn ($file) => in_array(
+                $file->custom_properties['folio'] ?? null,
+                $folios->all(),
+                true
+            ));
+    }
+
+    /**
+     * Indica si la pre-factura indicada ya tiene su factura timbrada con archivos
+     * cargados. Se evalúa por pre-factura, porque una orden puede tener varias
+     * pre-facturas y cada una mantiene su propio proceso de revisión.
+     */
+    public function hasUploadedStampedInvoiceFileFor(SaleInvoiceDocument $preInvoice): bool
+    {
+        $folios = $this->invoiceDocuments()
+            ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+            ->where('pre_invoice_document_id', $preInvoice->id)
+            ->where(function ($query) {
+                $query->whereNull('status')
+                    ->orWhere('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+            })
             ->pluck('folio');
 
         if ($folios->isEmpty()) {

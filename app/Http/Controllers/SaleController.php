@@ -430,6 +430,11 @@ class SaleController extends Controller
                 $rules['sample_tracking_id'] = ['nullable', 'exists:sample_trackings,id'];
             }
 
+            // El estatus de OCE es obligatorio en las ventas (las muestras no manejan OCE).
+            $rules['oce_status'] = $isVentaType
+                ? ['required', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])]
+                : ['nullable', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])];
+
             $rules['shipments'] = ['required', 'array', 'min:1'];
             $rules['shipments.*.promise_date'] = ['nullable', 'date'];
             $rules['shipments.*.shipping_company'] = ['nullable', 'string', 'max:255'];
@@ -879,6 +884,11 @@ class SaleController extends Controller
             
             // En 'venta' el precio es obligatorio; en 'muestra' es opcional (la empresa puede absorber el costo).
             $rules['products.*.price'] = $isVentaType ? ['required', 'numeric', 'min:0'] : ['nullable', 'numeric', 'min:0'];
+
+            // El estatus de OCE es obligatorio en las ventas (las muestras no manejan OCE).
+            $rules['oce_status'] = $isVentaType
+                ? ['required', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])]
+                : ['nullable', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])];
 
             // Reglas para envíos
             $rules['shipments'] = ['required', 'array', 'min:1'];
@@ -1347,9 +1357,9 @@ class SaleController extends Controller
             404
         );
 
-        if ($sale->hasUploadedStampedInvoiceFile()) {
+        if ($sale->hasUploadedStampedInvoiceFileFor($document)) {
             return back()->withErrors([
-                'pre_invoice' => 'La orden ya tiene la factura timbrada cargada; no es posible cambiar la revisión de la pre-factura.',
+                'pre_invoice' => 'Esta pre-factura ya tiene su factura timbrada cargada; no es posible cambiar su revisión.',
             ]);
         }
 

@@ -585,6 +585,18 @@
                             Aún no hay folios de pre-factura registrados.
                         </p>
 
+                        <!-- Encabezados de columnas: pre-factura (izquierda) y factura (derecha) -->
+                        <div v-if="fiscalPairs.length" class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                            <div class="flex items-center gap-2 border-b-2 border-indigo-200 dark:border-indigo-900/70 pb-1.5">
+                                <i class="fa-solid fa-file-invoice text-indigo-500"></i>
+                                <span class="text-[11px] font-bold uppercase tracking-[0.16em] text-gray-600 dark:text-gray-300">Pre-facturas</span>
+                            </div>
+                            <div class="flex items-center gap-2 border-b-2 border-emerald-200 dark:border-emerald-900/70 pb-1.5">
+                                <i class="fa-solid fa-file-invoice-dollar text-emerald-500"></i>
+                                <span class="text-[11px] font-bold uppercase tracking-[0.16em] text-gray-600 dark:text-gray-300">Facturas</span>
+                            </div>
+                        </div>
+
                         <!-- Cada fila compara la pre-factura con su factura timbrada -->
                         <div v-for="(pair, index) in fiscalPairs" :key="'fiscal-pair-' + index"
                             class="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -747,14 +759,24 @@
                                     :class="cancellationForPair(pair).status === 'Pendiente'
                                         ? 'border-red-300 dark:border-red-500/60 bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-200'
                                         : 'border-emerald-300 dark:border-emerald-500/60 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-800 dark:text-emerald-200'">
-                                    <p class="font-bold uppercase">
-                                        <i class="fa-solid fa-file-circle-xmark mr-1"></i>
-                                        Cancelación · Factura {{ cancellationForPair(pair).folio }}
-                                        <el-tag size="small" :type="cancellationForPair(pair).status === 'Pendiente' ? 'danger' : 'success'" effect="plain" class="ml-1">
-                                            {{ cancellationForPair(pair).status }}
-                                        </el-tag>
-                                    </p>
-                                    <p><span class="font-bold uppercase">Motivo:</span> {{ cancellationForPair(pair).reason_label }}</p>
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <p class="font-bold uppercase">
+                                            <i class="fa-solid fa-file-circle-xmark mr-1"></i>
+                                            Cancelación · Factura {{ cancellationForPair(pair).folio }}
+                                            <el-tag size="small" :type="cancellationForPair(pair).status === 'Pendiente' ? 'danger' : 'success'" effect="plain" class="ml-1">
+                                                {{ cancellationForPair(pair).status }}
+                                            </el-tag>
+                                        </p>
+                                        <button v-if="cancellationForPair(pair).status !== 'Pendiente'" type="button"
+                                            class="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-white shadow-sm transition-colors hover:bg-emerald-700"
+                                            @click="toggleCancellation(cancellationForPair(pair))">
+                                            <i class="fa-solid" :class="isCancellationExpanded(cancellationForPair(pair)) ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+                                            {{ isCancellationExpanded(cancellationForPair(pair)) ? 'Ver menos' : 'Ver más...' }}
+                                        </button>
+                                    </div>
+
+                                    <div v-show="isCancellationExpanded(cancellationForPair(pair))" class="space-y-1">
+                                    <p><span class="font-bold uppercase">Motivo:</span> <span class="font-mono font-bold">{{ cancellationForPair(pair).reason_code }}</span> · {{ cancellationForPair(pair).reason_label }}</p>
                                     <p><span class="font-bold uppercase">Sustituida por:</span> {{ cancellationForPair(pair).replacement_folio || 'N/A' }}</p>
                                     <p v-if="cancellationForPair(pair).cte"><span class="font-bold uppercase">CTE:</span> {{ cancellationForPair(pair).cte }}</p>
                                     <p v-if="cancellationForPair(pair).notes"><span class="font-bold uppercase">Anotaciones:</span> {{ cancellationForPair(pair).notes }}</p>
@@ -791,6 +813,7 @@
                                                 class="size-16 rounded border border-emerald-300 dark:border-emerald-700 cursor-pointer"
                                             />
                                         </div>
+                                    </div>
                                     </div>
                                 </div>
 
@@ -1414,6 +1437,8 @@ export default {
             reviewingPreInvoice: false,
             // Solicitud de cancelación de factura timbrada
             cancelledToggle: {},
+            // Cancelaciones ya realizadas que el usuario desplegó.
+            expandedCancellations: {},
             cancellationDialog: {
                 visible: false,
                 title: '',
@@ -1611,14 +1636,7 @@ export default {
                 || permissions.includes('Editar ordenes de venta')
                 || permissions.includes('Ver todas las ventas');
         },
-        // Una vez timbrada y con el archivo de factura cargado, ya no se permiten cambios.
-        isInvoiceCompleted() {
-            return this.stampedInvoiceDocuments.some((document) =>
-                this.filesForDocument(document, 'pdf').length > 0
-                || this.filesForDocument(document, 'xml').length > 0
-            );
-        },
-        // Evidencias de los envíos: una imagen para la salida de mercancía y otra para el recibido.
+        // Las evidencias de envío: una imagen para la salida de mercancía y otra para el recibido.
         evidenceBoxes() {
             return [
                 {
@@ -1989,14 +2007,23 @@ export default {
             return this.filesForDocument(document, 'pdf').length > 0
                 || this.filesForDocument(document, 'xml').length > 0;
         },
-        // Las acciones solo aplican cuando ya hay archivos que revisar y no hay un
-        // cambio pendiente (durante el cambio solo se muestra el motivo).
+        // Las acciones de revisión son por pre-factura: cada una mantiene su
+        // propio proceso, aunque otra pre-factura de la orden ya esté timbrada.
         preInvoiceActionsVisible(document) {
             if (!this.canReviewPreInvoice) return false;
-            if (this.isInvoiceCompleted) return false;
+            if (this.preInvoiceHasStampedInvoiceFile(document)) return false;
             if (!this.preInvoiceHasFiles(document)) return false;
 
             return document.status !== 'Cambios solicitados';
+        },
+        // Indica si esta pre-factura ya tiene su factura timbrada con archivos.
+        preInvoiceHasStampedInvoiceFile(document) {
+            return this.stampedInvoiceDocuments.some((invoice) =>
+                Number(invoice.pre_invoice_document_id) === Number(document.id)
+                && invoice.status !== 'Cancelada'
+                && (this.filesForDocument(invoice, 'pdf').length > 0
+                    || this.filesForDocument(invoice, 'xml').length > 0)
+            );
         },
         preInvoiceCardClass(document) {
             if (document.status === 'Cambios solicitados') {
@@ -2057,6 +2084,17 @@ export default {
         toggleCancelledInvoice(pair) {
             const key = this.pairKey(pair);
             this.cancelledToggle[key] = !this.cancelledToggle[key];
+        },
+        // Las cancelaciones pendientes se muestran siempre abiertas; las ya
+        // realizadas quedan colapsadas y se despliegan con "Ver más...".
+        isCancellationExpanded(request) {
+            return request.status === 'Pendiente' || !!this.expandedCancellations[request.id];
+        },
+        toggleCancellation(request) {
+            this.expandedCancellations = {
+                ...this.expandedCancellations,
+                [request.id]: !this.expandedCancellations[request.id],
+            };
         },
         cancellationForPair(pair) {
             return (pair.cancelled && this.cancellationForDocument(pair.cancelled))

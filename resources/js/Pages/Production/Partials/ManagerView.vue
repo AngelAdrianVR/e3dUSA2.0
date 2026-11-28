@@ -2,80 +2,142 @@
     <div>
         <!-- Vista Kanban -->
         <div v-show="activeView === 'kanban'" class="kanban-board-container">
-            <div class="flex space-x-4 overflow-x-auto p-4">
+            <div class="flex gap-4 overflow-x-auto p-4">
                 <!-- Columnas del Kanban -->
-                <div v-for="column in columns" :key="column.id" class="bg-gray-200 dark:bg-slate-800/50 rounded-lg w-80 flex-shrink-0 flex flex-col h-[calc(100vh-14rem)]">
+                <div v-for="column in columns" :key="column.id" class="w-[21.5rem] flex-shrink-0 flex flex-col h-[calc(100vh-14rem)] rounded-2xl bg-gray-100/70 dark:bg-slate-800/40 border border-gray-200/70 dark:border-slate-700/60">
                     <!-- Encabezado de la columna -->
-                    <h3 class="font-bold text-gray-800 dark:text-gray-200 px-4 pt-4 pb-3 flex items-center border-b-2 border-gray-300 dark:border-slate-700 flex-shrink-0">
-                       <span class="w-3 h-3 rounded-full mr-2" :class="column.color"></span>
+                    <h3 class="px-4 pt-4 pb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-gray-500 dark:text-gray-400 border-b border-gray-200/80 dark:border-slate-700/70 flex-shrink-0">
+                        <span class="w-1.5 h-1.5 rounded-full" :class="column.color"></span>
                         {{ column.title }}
-                        <span class="ml-auto text-sm bg-gray-300 dark:bg-slate-700 text-gray-500 dark:text-gray-400 rounded-full px-2 py-0.5">{{ kanbanState[column.id]?.length || 0 }}</span>
+                        <span class="ml-auto rounded-full bg-white dark:bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-gray-500 dark:text-gray-400 border border-gray-200/80 dark:border-slate-700/70">{{ kanbanState[column.id]?.length || 0 }}</span>
                     </h3>
 
                     <!-- Área de tarjetas (draggable) -->
                     <draggable v-model="kanbanState[column.id]"
                                :item-key="item => item.id"
                                group="sales"
-                               class="p-3 overflow-y-auto flex-grow"
+                               class="px-3 py-3 space-y-3 overflow-y-auto flex-grow"
                                :disabled="true">
                         <template #item="{element: sale}">
-                           <div @click="$inertia.visit(route('productions.show', sale.id))" class="relative bg-white dark:bg-slate-900 rounded-lg shadow-md p-4 mb-3 cursor-pointer transition-all duration-200 hover:shadow-xl hover:scale-[1.02] overflow-hidden">
-                                <!-- Indicador de Alta Prioridad (Más visible) -->
-                                <div v-if="sale.is_high_priority" class="absolute top-0 right-0 size-16">
-                                    <div class="absolute transform rotate-45 bg-red-600 text-center text-white font-semibold py-1 right-[-42px] top-[32px] w-[170px] shadow-lg">
-                                        <i class="fa-solid fa-fire mr-1"></i> Prioridad
-                                    </div>
-                                </div>
+                            <div class="relative overflow-hidden rounded-xl border border-gray-200/80 dark:border-slate-700/70 bg-white dark:bg-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-300 hover:border-gray-300 hover:shadow-[0_10px_28px_-16px_rgba(15,23,42,0.35)] dark:hover:border-slate-600">
+                                <!-- Franja de prioridad -->
+                                <div v-if="sale.is_high_priority" class="absolute inset-y-0 left-0 w-1 bg-red-500"></div>
 
-                                <!-- Fecha Promesa de Embarque -->
-                                <div class="absolute top-1 right-2">
-                                    <el-tooltip v-if="sale.promise_date" content="Fecha promesa de embarque" placement="top">
-                                        <template #content>
-                                            <div v-if="isDateInPast(sale.promise_date)">
-                                                <p>La fecha promesa ha vencido.<i class="fa-solid fa-triangle-exclamation text-red-500 ml-2"></i></p>
-                                                <p class="font-bold">Fecha: {{ formatDate(sale.promise_date) }}</p>
-                                            </div>
-                                                <p v-else class="font-bold">Fecha promesa de embarque: {{ formatDate(sale.promise_date) }}</p>
-                                        </template>
-                                        <div class="flex items-center justify-end space-x-2 text-xs mt-2 w-[90%]" :class="isDateInPast(sale.promise_date) ? 'text-red-500 font-semibold' : 'text-gray-500 dark:text-gray-400'">
-                                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5">
-                                                <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0h18" />
-                                            </svg>
-                                        </div>
-                                    </el-tooltip>
-                                </div>
-
-                                <!-- Encabezado de la tarjeta -->
-                                <div class="flex justify-between items-start">
-                                    <div class="w-full">
-                                            <div class="flex items-center space-x-2">
-                                                <svg v-if="sale.type === 'venta'" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-4 text-purple-500">
+                                <!-- Resumen siempre visible (folio, cliente, progreso) -->
+                                <div class="cursor-pointer select-none px-4 pt-3.5 pb-3" :class="sale.is_high_priority ? 'pl-5' : ''" @click="toggleCard(sale)">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">
+                                                <svg v-if="sale.type === 'venta'" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-3.5 text-purple-500">
                                                     <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z" />
                                                 </svg>
-                                                <svg v-else xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-4 text-red-500">
+                                                <svg v-else xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-3.5 text-red-500">
                                                     <path stroke-linecap="round" stroke-linejoin="round" d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z" />
                                                 </svg>
-                                                <Link :href="route('sales.show', sale.id)">
-                                                    <p v-if="sale.type === 'venta'" class="text-sm font-bold text-primary hover:underline">OV-{{ sale.id.toString().padStart(4, '0') }}</p>
-                                                    <p v-else class="text-sm font-bold text-primary hover:underline">OS-{{ sale.id.toString().padStart(4, '0') }}</p>
-                                                </Link>
+                                                {{ sale.type === 'venta' ? 'Orden de venta' : 'Orden de muestra' }}
                                             </div>
-                                        <p class="font-semibold text-base text-gray-800 dark:text-gray-200 mt-1">{{ sale.branch?.name || 'N/A' }}</p>
+
+                                            <Link :href="route('sales.show', sale.id)" @click.stop
+                                                class="mt-1 inline-flex items-center gap-1.5 text-base font-semibold text-gray-900 dark:text-gray-100 transition-colors hover:text-primary">
+                                                {{ sale.type === 'venta' ? 'OV' : 'OS' }}-{{ sale.id.toString().padStart(4, '0') }}
+                                            </Link>
+
+                                            <p class="mt-0.5 truncate text-sm text-gray-600 dark:text-gray-300" :title="sale.branch?.name || 'N/A'">
+                                                {{ sale.branch?.name || 'N/A' }}
+                                            </p>
+                                        </div>
+
+                                        <div class="flex shrink-0 items-center gap-1.5">
+                                            <el-tooltip v-if="sale.is_high_priority" content="Prioridad alta" placement="top">
+                                                <i class="fa-solid fa-fire text-xs text-red-500"></i>
+                                            </el-tooltip>
+                                            <div class="flex h-6 w-6 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-slate-800 dark:hover:text-gray-200">
+                                                <i class="fa-solid text-[11px]" :class="isCardExpanded(sale) ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Progreso general -->
+                                    <div class="mt-3">
+                                        <div class="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.12em] text-gray-400 dark:text-gray-500">
+                                            <span>Progreso</span>
+                                            <span class="text-gray-600 dark:text-gray-300">
+                                                {{ sale.production_summary.completed_tasks }}/{{ sale.production_summary.total_tasks }} · {{ Math.round(sale.production_summary.percentage) }}%
+                                            </span>
+                                        </div>
+                                        <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-slate-800">
+                                            <div class="h-full rounded-full transition-all duration-500" :style="getProgressBarStyle(sale.production_summary.percentage)"></div>
+                                        </div>
                                     </div>
                                 </div>
 
-                                <!-- Resumen de producción con Collapse de productos -->
-                                <div class="mt-4 pt-4 border-t border-gray-200 dark:border-slate-700 text-xs text-gray-500 dark:text-gray-400 space-y-2">
-                                    <div class="flex justify-between">
-                                        <span>Productos en Producción:</span>
-                                        <span class="font-semibold text-gray-700 dark:text-gray-200">{{ sale.production_summary.total_productions }}</span>
-                                    </div>
-                                    <div class="flex justify-between">
-                                        <span>Productos Terminados:</span>
-                                        <span class="font-semibold text-gray-700 dark:text-gray-200">{{ sale.production_summary.completed_productions }} / {{ sale.production_summary.total_productions }}</span>
+                                <!-- Pie de la tarjeta: creador y acciones -->
+                                <div class="flex items-center justify-between gap-2 border-t border-gray-100 px-4 py-2.5 dark:border-slate-800" @click.stop>
+                                    <div class="flex min-w-0 items-center gap-2">
+                                        <img :src="sale.user.profile_photo_url" class="size-6 shrink-0 rounded-full object-cover ring-1 ring-gray-200 dark:ring-slate-700">
+                                        <div class="min-w-0">
+                                            <p class="text-[9px] font-semibold uppercase tracking-[0.14em] text-gray-400 dark:text-gray-500">Creada por</p>
+                                            <p class="truncate text-xs font-medium text-gray-700 dark:text-gray-300">{{ sale.user.name }}</p>
+                                        </div>
                                     </div>
 
-                                    <!-- Indicador de adeudos (faltantes de material) de la orden -->
+                                    <div class="flex shrink-0 items-center gap-0.5">
+                                        <el-tooltip content="Acciones rápidas por tarea" placement="top">
+                                            <button type="button" @click="openTaskDialog(sale)" title="Acciones por tarea"
+                                                class="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-900/40 dark:hover:text-sky-300">
+                                                <i class="fa-solid fa-list-check text-[11px]"></i>
+                                            </button>
+                                        </el-tooltip>
+                                        <el-tooltip content="Ver detalles" placement="top">
+                                            <Link :href="route('productions.show', sale.id)"
+                                                class="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/40 dark:hover:text-emerald-300">
+                                                <i class="fa-solid fa-eye text-[11px]"></i>
+                                            </Link>
+                                        </el-tooltip>
+                                        <el-tooltip v-if="$page.props.auth.user.permissions.includes('Editar ordenes de produccion')" content="Editar" placement="top">
+                                            <Link :href="route('productions.edit', sale.id)"
+                                                class="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-900/40 dark:hover:text-amber-300">
+                                                <i class="fa-solid fa-pen text-[11px]"></i>
+                                            </Link>
+                                        </el-tooltip>
+                                        <el-tooltip v-if="$page.props.auth.user.permissions.includes('Eliminar ordenes de produccion')" content="Eliminar" placement="top">
+                                            <button type="button" @click.prevent="confirmDelete(sale)" :disabled="sale.production_summary.status === 'Terminada'"
+                                                class="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400 dark:hover:bg-red-900/40 dark:hover:text-red-300">
+                                                <i class="fa-solid fa-trash-can text-[11px]"></i>
+                                            </button>
+                                        </el-tooltip>
+                                    </div>
+                                </div>
+
+                                <!-- Detalle completo (desplegable) -->
+                                <div v-show="isCardExpanded(sale)" class="space-y-3 border-t border-gray-100 bg-gray-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/40">
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <p class="text-[9px] font-semibold uppercase tracking-[0.14em] text-gray-400 dark:text-gray-500">Fecha promesa</p>
+                                            <p class="mt-0.5 flex items-center gap-1.5 text-xs font-medium"
+                                                :class="isDateInPast(sale.promise_date) ? 'text-red-500' : 'text-gray-700 dark:text-gray-300'">
+                                                <i class="fa-regular fa-calendar text-[10px]"></i>
+                                                {{ sale.promise_date ? formatDate(sale.promise_date) : 'Sin fecha' }}
+                                                <i v-if="sale.promise_date && isDateInPast(sale.promise_date)" class="fa-solid fa-triangle-exclamation text-[10px]"></i>
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p class="text-[9px] font-semibold uppercase tracking-[0.14em] text-gray-400 dark:text-gray-500">Creada el</p>
+                                            <p class="mt-0.5 text-xs font-medium text-gray-700 dark:text-gray-300">{{ formatDate(sale.created_at) }}</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-[9px] font-semibold uppercase tracking-[0.14em] text-gray-400 dark:text-gray-500">En producción</p>
+                                            <p class="mt-0.5 text-xs font-medium text-gray-700 dark:text-gray-300">{{ sale.production_summary.total_productions }}</p>
+                                        </div>
+                                        <div>
+                                            <p class="text-[9px] font-semibold uppercase tracking-[0.14em] text-gray-400 dark:text-gray-500">Terminados</p>
+                                            <p class="mt-0.5 text-xs font-medium text-gray-700 dark:text-gray-300">
+                                                {{ sale.production_summary.completed_productions }} / {{ sale.production_summary.total_productions }}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <!-- Adeudo pendiente de rebajar -->
                                     <el-tooltip v-if="saleShortages(sale).length" placement="top" effect="dark" :hide-after="0">
                                         <template #content>
                                             <div class="text-xs space-y-1 min-w-[190px]">
@@ -86,23 +148,23 @@
                                                 </div>
                                             </div>
                                         </template>
-                                        <div class="flex justify-between items-center cursor-help rounded-md bg-amber-100 dark:bg-amber-900/40 px-2 py-1">
-                                            <span class="flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                                        <div class="flex cursor-help items-center justify-between rounded-lg bg-amber-100 px-2.5 py-1.5 dark:bg-amber-900/40">
+                                            <span class="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-amber-700 dark:text-amber-300">
                                                 <i class="fa-solid fa-triangle-exclamation"></i> Adeudo
                                             </span>
-                                            <span class="font-bold text-amber-700 dark:text-amber-300">
+                                            <span class="text-xs font-bold text-amber-700 dark:text-amber-300">
                                                 {{ formatShortageQuantity(saleShortageTotal(sale)) }} pz
                                             </span>
                                         </div>
                                     </el-tooltip>
 
-                                    <!-- Collapse para detallar productos y sus tareas -->
-                                     <div @click.stop="" class="mt-2 -mx-4">
+                                    <!-- Productos y tareas -->
+                                    <div @click.stop="" class="-mx-4">
                                         <el-collapse class="products-collapse">
                                             <el-collapse-item name="1">
                                                 <template #title>
-                                                    <span class="px-4 text-xs font-semibold text-secondary w-full">
-                                                        PRODUCTOS A PRODUCIR
+                                                    <span class="px-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-secondary w-full">
+                                                        Productos a producir
                                                     </span>
                                                 </template>
                                                 <div class="space-y-1 px-2 pb-2">
@@ -132,7 +194,7 @@
                                                                     No hay tareas asignadas.
                                                                 </div>
                                                             </template>
-                                                            <div class="flex items-center space-x-3 w-full p-2 rounded-md hover:bg-gray-100 dark:hover:bg-slate-800 cursor-default">
+                                                            <div class="flex w-full items-center space-x-3 rounded-md p-2 hover:bg-gray-100 dark:hover:bg-slate-800 cursor-default">
                                                                 <img draggable="false" :src="item.product.media[0]?.original_url" class="size-8 rounded-md object-cover bg-gray-500 flex-shrink-0" v-if="item.product.media?.length > 0">
                                                                 <div class="w-8 h-8 rounded-md bg-gray-700 flex items-center justify-center flex-shrink-0" v-else>
                                                                     <i class="fa-solid fa-image text-gray-500"></i>
@@ -161,8 +223,8 @@
                                             </el-collapse-item>
                                             <el-collapse-item name="2">
                                                 <template #title>
-                                                    <span class="px-4 text-xs font-semibold text-secondary w-full">
-                                                        TAREAS DE PRODUCCIÓN
+                                                    <span class="px-4 text-[10px] font-semibold uppercase tracking-[0.14em] text-secondary w-full">
+                                                        Tareas de producción
                                                     </span>
                                                 </template>
                                                 <div class="space-y-2 px-2 pb-2" @click.stop>
@@ -212,41 +274,6 @@
                                                 </div>
                                             </el-collapse-item>
                                         </el-collapse>
-                                     </div>
-                                </div>
-
-                                <!-- Barra de Progreso General -->
-                                <div class="mt-4">
-                                    <div class="flex justify-between items-center text-xs text-gray-500">
-                                        <span>Progreso General (Tareas)</span>
-                                        <span>{{ sale.production_summary.completed_tasks }}/{{ sale.production_summary.total_tasks }}</span>
-                                    </div>
-                                    <div class="w-full bg-gray-200 dark:bg-slate-700 rounded-full h-2.5 mt-1">
-                                        <div class="h-2.5 rounded-full transition-all duration-500" :style="getProgressBarStyle(sale.production_summary.percentage)"></div>
-                                    </div>
-                                </div>
-                                
-                                <!-- Pie de la tarjeta: Creador y Acciones -->
-                                <div class="flex justify-between items-end border-t border-gray-200 dark:border-slate-700 pt-3 mt-4">
-                                    <div class="flex items-center space-x-2">
-                                        <img :src="sale.user.profile_photo_url" class="size-7 object-cover rounded-full">
-                                        <div>
-                                            <p class="text-xs text-gray-400">OV Creada por</p>
-                                            <p class="text-xs font-semibold text-gray-600 dark:text-gray-300">{{ sale.user.name }}</p>
-                                        </div>
-                                    </div>
-                                    
-                                    <div class="flex flex-col items-end space-y-1" @click.stop>
-                                        <p class="text-[10px] text-gray-400 mb-1">{{ formatDate(sale.created_at) }}</p>
-                                        <div class="flex items-center space-x-2 bg-gray-100 dark:bg-slate-800 rounded-lg px-2 py-1 border border-gray-200 dark:border-slate-700">
-                                            <Link v-if="$page.props.auth.user.permissions.includes('Editar ordenes de produccion')" :href="route('productions.edit', sale.id)" title="Editar" class="text-gray-500 hover:text-amber-500 transition-colors p-1">
-                                                <i class="fa-solid fa-pen text-xs"></i>
-                                            </Link>
-                                            <div class="w-px h-3 bg-gray-300 dark:bg-slate-600"></div>
-                                            <button v-if="$page.props.auth.user.permissions.includes('Eliminar ordenes de produccion')" @click.prevent="confirmDelete(sale)" title="Eliminar" :disabled="sale.production_summary.status === 'Terminada'" class="text-gray-500 hover:text-red-500 disabled:opacity-30 disabled:hover:text-gray-500 transition-colors p-1">
-                                                <i class="fa-solid fa-trash-can text-xs"></i>
-                                            </button>
-                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -483,6 +510,8 @@ export default {
                 { id: 'Pausada', title: 'Pausada', color: 'bg-orange-400' },
                 { id: 'Terminada', title: 'Terminada', color: 'bg-green-400' },
             ],
+            // Tarjetas del kanban desplegadas (colapsadas por defecto)
+            expandedCards: {},
             // Dialogo de tareas para la vista de tabla
             taskDialogVisible: false,
             taskDialogSaleId: null,
@@ -513,6 +542,15 @@ export default {
         }
     },
     methods: {
+        isCardExpanded(sale) {
+            return !!this.expandedCards[sale.id];
+        },
+        toggleCard(sale) {
+            this.expandedCards = {
+                ...this.expandedCards,
+                [sale.id]: !this.expandedCards[sale.id],
+            };
+        },
         // Adeudos (piezas pendientes de rebajar) de una orden de producción.
         saleShortages(sale) {
             const items = [];

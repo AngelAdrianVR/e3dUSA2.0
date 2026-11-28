@@ -99,10 +99,19 @@
                                 <i class="fa-solid fa-file-circle-xmark text-red-500 mr-1"></i>
                                 Solicitud de cancelación · Factura {{ request.folio }}
                             </span>
-                            <el-tag size="small" :type="request.status === 'Pendiente' ? 'danger' : 'success'" effect="plain">
-                                {{ request.status }}
-                            </el-tag>
+                            <div class="flex items-center gap-2">
+                                <el-tag size="small" :type="request.status === 'Pendiente' ? 'danger' : 'success'" effect="plain">
+                                    {{ request.status }}
+                                </el-tag>
+                                <button v-if="request.status !== 'Pendiente'" type="button" @click="toggleCancellation(request)"
+                                    class="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-white shadow-sm transition-colors hover:bg-emerald-700">
+                                    <i class="fa-solid" :class="isCancellationExpanded(request) ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+                                    {{ isCancellationExpanded(request) ? 'Ver menos' : 'Ver más...' }}
+                                </button>
+                            </div>
                         </div>
+
+                        <div v-show="isCancellationExpanded(request)" class="space-y-2">
 
                         <div class="grid grid-cols-2 gap-2 text-[11px] uppercase">
                             <div>
@@ -115,7 +124,10 @@
                             </div>
                             <div class="col-span-2">
                                 <span class="text-gray-500 dark:text-gray-400 block font-bold">Se Cancelará Por</span>
-                                <span class="text-gray-800 dark:text-gray-100">{{ request.reason_label }}</span>
+                                <span class="text-gray-800 dark:text-gray-100">
+                                    <span class="font-mono font-bold">{{ request.reason_code }}</span>
+                                    · {{ request.reason_label }}
+                                </span>
                             </div>
                             <div v-if="request.notes" class="col-span-2">
                                 <span class="text-gray-500 dark:text-gray-400 block font-bold">Anotaciones Adicionales</span>
@@ -181,6 +193,12 @@
                             <p class="text-[11px] font-bold uppercase text-red-700 dark:text-red-300">
                                 Registra la cancelación y la factura que la sustituye
                             </p>
+
+                            <div>
+                                <span class="text-[10px] text-gray-500 dark:text-gray-400 block font-bold uppercase mb-1">Folio de la factura nueva</span>
+                                <el-input v-model="cancellationFormFor(request).folio" size="small" maxlength="255"
+                                    placeholder="Escribe el folio de la factura que sustituye a la cancelada..." />
+                            </div>
 
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <div>
@@ -266,12 +284,25 @@
                                 <i class="fa-solid fa-check mr-1"></i> Confirmar cancelación y cargar factura sustituta
                             </el-button>
                         </div>
+                        </div>
                     </div>
                 </div>
 
                 <p v-if="!fiscalPairs.length" class="text-xs text-gray-500 dark:text-gray-400">
                     Aún no hay folios de pre-factura registrados. Captura un folio abajo para comenzar.
                 </p>
+
+                <!-- Encabezados de columnas: pre-factura (izquierda) y factura (derecha) -->
+                <div v-if="fiscalPairs.length" class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <div class="flex items-center gap-2 border-b-2 border-indigo-200 dark:border-indigo-900/70 pb-1.5">
+                        <i class="fa-solid fa-file-invoice text-indigo-500"></i>
+                        <span class="text-[11px] font-bold uppercase tracking-[0.16em] text-gray-600 dark:text-gray-300">Pre-facturas</span>
+                    </div>
+                    <div class="flex items-center gap-2 border-b-2 border-emerald-200 dark:border-emerald-900/70 pb-1.5">
+                        <i class="fa-solid fa-file-invoice-dollar text-emerald-500"></i>
+                        <span class="text-[11px] font-bold uppercase tracking-[0.16em] text-gray-600 dark:text-gray-300">Facturas</span>
+                    </div>
+                </div>
 
                 <!-- Cada fila compara la pre-factura con la factura timbrada que le corresponde -->
                 <div v-for="(pair, index) in fiscalPairs" :key="'pair-' + index" class="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -343,6 +374,9 @@
                             <p>
                                 <span class="font-bold uppercase">Motivo del cambio:</span>
                                 {{ pair.preInvoice.review_reason || 'Sin motivo registrado' }}
+                            </p>
+                            <p class="font-bold uppercase">
+                                Elimina los archivos actuales y sube los archivos modificados
                             </p>
                             <p>
                                 Solicitado por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}
@@ -460,22 +494,34 @@
                             <i class="fa-solid fa-file-circle-xmark mr-1"></i>
                             No hay factura timbrada aún, registra un folio
                         </p>
-                        <div v-if="canUploadInvoiceFiles" class="flex gap-2 mt-2">
-                            <el-input
-                                v-model="invoiceFolioInputs[pair.preInvoice.id]"
-                                size="small"
-                                placeholder="Folio de la factura timbrada"
-                                @keyup.enter="registerInvoice(pair.preInvoice)"
-                            />
-                            <el-button size="small" type="primary"
-                                :loading="registeringInvoiceKey === 'pre-' + pair.preInvoice.id"
-                                @click="registerInvoice(pair.preInvoice)">
-                                Registrar
-                            </el-button>
-                        </div>
-                        <p v-else class="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+
+                        <p v-if="!canUploadInvoiceFiles" class="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
                             Solo el personal de facturas puede registrar el folio.
                         </p>
+
+                        <template v-else>
+                            <div class="flex gap-2 mt-2">
+                                <el-input
+                                    v-model="invoiceFolioInputs[pair.preInvoice.id]"
+                                    size="small"
+                                    placeholder="Folio de la factura timbrada"
+                                    :disabled="!canRegisterInvoiceFor(pair.preInvoice)"
+                                    @keyup.enter="registerInvoice(pair.preInvoice)"
+                                />
+                                <el-button size="small" type="primary"
+                                    :disabled="!canRegisterInvoiceFor(pair.preInvoice)"
+                                    :loading="registeringInvoiceKey === 'pre-' + pair.preInvoice.id"
+                                    @click="registerInvoice(pair.preInvoice)">
+                                    Registrar
+                                </el-button>
+                            </div>
+
+                            <p v-if="!canRegisterInvoiceFor(pair.preInvoice)"
+                                class="mt-2 flex items-start gap-1.5 rounded border border-amber-300 dark:border-amber-500/60 bg-amber-50 dark:bg-amber-900/20 px-2 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                <i class="fa-solid fa-circle-info mt-0.5"></i>
+                                <span>Para registrar folio de factura timbrada es necesario que se acepte la pre-factura.</span>
+                            </p>
+                        </template>
                     </div>
 
                     <div v-else class="rounded-lg border border-dashed border-gray-300 dark:border-slate-600 p-3"></div>
@@ -551,7 +597,7 @@
                         </div>
 
                         <div>
-                            <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Folios Factura Timbrada</label>
+                            <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Folios Factura Timbrada (facturas sin pre-factura)</label>
                             <el-select
                                 v-model="folios.stamped_invoice"
                                 multiple
@@ -897,6 +943,8 @@ export default {
             registeringInvoiceKey: null,
             // Estado de captura de cada solicitud de cancelación (archivos, evidencia y notas).
             cancellationForms: {},
+            // Solicitudes de cancelación ya procesadas que el usuario desplegó.
+            expandedCancellations: {},
             // Alterna entre la factura vigente y la cancelada de cada par.
             cancelledToggle: {},
         };
@@ -909,6 +957,7 @@ export default {
 
                 if (oldVal && oldVal.id !== newVal.id) {
                     this.cancellationForms = {};
+                    this.expandedCancellations = {};
                 }
 
                 // Cada solicitud necesita su estado de captura disponible desde el primer render.
@@ -918,6 +967,7 @@ export default {
                             pdf: [],
                             xml: [],
                             evidence: [],
+                            folio: '',
                             notes: '',
                             busy: false,
                         };
@@ -968,12 +1018,24 @@ export default {
                     pdf: [],
                     xml: [],
                     evidence: [],
+                    folio: '',
                     notes: '',
                     busy: false,
                 };
             }
 
             return this.cancellationForms[request.id];
+        },
+        // Las cancelaciones pendientes se muestran siempre abiertas (requieren
+        // acción); las ya realizadas se pueden colapsar.
+        isCancellationExpanded(request) {
+            return request.status === 'Pendiente' || !!this.expandedCancellations[request.id];
+        },
+        toggleCancellation(request) {
+            this.expandedCancellations = {
+                ...this.expandedCancellations,
+                [request.id]: !this.expandedCancellations[request.id],
+            };
         },
         onCancellationFiles(request, kind, files) {
             const form = this.cancellationFormFor(request);
@@ -1021,6 +1083,11 @@ export default {
         submitCancellation(request) {
             const form = this.cancellationFormFor(request);
 
+            if (!form.folio.trim()) {
+                ElMessage.warning('Escribe el folio de la factura nueva que sustituye a la cancelada.');
+                return;
+            }
+
             if (!form.pdf.length && !form.xml.length) {
                 ElMessage.warning('Adjunta al menos un archivo PDF o XML de la factura que sustituye a la cancelada.');
                 return;
@@ -1030,6 +1097,7 @@ export default {
             form.pdf.forEach((file) => formData.append('replacement_pdf[]', file));
             form.xml.forEach((file) => formData.append('replacement_xml[]', file));
             form.evidence.forEach((item) => formData.append('cancellation_evidence[]', item.file));
+            formData.append('replacement_folio', form.folio.trim().toUpperCase());
             if (form.notes.trim()) {
                 formData.append('processing_notes', form.notes.trim().toUpperCase());
             }
@@ -1181,8 +1249,18 @@ export default {
 
             return 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900';
         },
+        // Solo se registra el folio de la factura cuando la pre-factura ya fue
+        // aceptada o se solicitó su timbrado.
+        canRegisterInvoiceFor(preInvoice) {
+            return ['Aceptada', 'Timbrado solicitado'].includes(preInvoice?.status);
+        },
         registerInvoice(preInvoice) {
             if (!this.canUploadInvoiceFiles) return;
+
+            if (!this.canRegisterInvoiceFor(preInvoice)) {
+                ElMessage.warning('Para registrar folio de factura timbrada es necesario que se acepte la pre-factura.');
+                return;
+            }
 
             const folio = (this.invoiceFolioInputs[preInvoice.id] || '').trim();
 

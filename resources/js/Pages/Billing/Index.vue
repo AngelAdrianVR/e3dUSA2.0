@@ -76,18 +76,18 @@
                     </div>
                 </div>
 
-                <!-- SECCIÓN: SOLICITUDES DE FACTURACIÓN -->
-                <div v-if="billingRequests.length || cancellationRequests.length" class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6 border border-gray-100 dark:border-gray-800 uppercase">
+                <!-- SECCIÓN: SOLICITUDES DE FACTURACIÓN (solo si hay pendientes) -->
+                <div v-if="billingRequests?.length" class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6 border border-gray-100 dark:border-gray-800 uppercase">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                         <h3 class="text-xl font-bold text-gray-700 dark:text-gray-300">
                             <i class="fa-solid fa-triangle-exclamation text-amber-500 mr-2"></i>
                            Ordenes de venta con solicitudes de facturación
                            
                         </h3>
-                        <el-tag size="small" type="warning" effect="plain">{{ billingRequests.length }} pendiente(s)</el-tag>
+                        <el-tag size="small" type="warning" effect="plain">{{ billingRequests?.length }} pendiente(s)</el-tag>
                     </div>
 
-                    <div v-if="billingRequests.length" class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+                    <div v-if="billingRequests?.length" class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
                         <table class="w-full whitespace-nowrap text-xs uppercase">
                             <thead class="bg-gray-50 dark:bg-slate-800">
                                 <tr class="text-left font-bold text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
@@ -137,11 +137,6 @@
                                 </tr>
                             </tbody>
                         </table>
-                    </div>
-
-                    <div v-else class="text-center py-8 text-gray-400">
-                        <i class="fa-regular fa-circle-check text-3xl mb-2"></i>
-                        <p class="text-xs">No hay pre-facturas ni cancelaciones con solicitudes pendientes.</p>
                     </div>
                 </div>
 
@@ -257,7 +252,7 @@
                                         <span v-else class="text-gray-400 italic">-</span>
                                     </td>
                                 </tr>
-                                <tr v-if="salesForBilling.data.length === 0">
+                                <tr v-if="salesForBilling?.data?.length === 0">
                                     <td colspan="8" class="text-center py-10">
                                         <div class="flex flex-col items-center text-gray-400">
                                             <i class="fa-solid fa-inbox text-4xl mb-3"></i>
@@ -270,7 +265,7 @@
                     </div>
 
                     <!-- Paginación Simple -->
-                    <div class="mt-6 flex justify-end" v-if="salesForBilling.links && salesForBilling.data.length > 0">
+                    <div class="mt-6 flex justify-end" v-if="salesForBilling?.links && salesForBilling?.data?.length > 0">
                         <div class="flex gap-1 shadow-sm rounded-md">
                             <template v-for="(link, key) in salesForBilling.links" :key="key">
                                 <div v-if="link.url === null" class="px-3 py-1.5 text-xs text-gray-400 border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-slate-800" v-html="link.label" />

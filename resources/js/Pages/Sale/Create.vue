@@ -315,8 +315,8 @@
                             <TextInput v-if="form.type === 'venta'" label="OCE (Orden Compra Externa)" :error="form.errors.oce_name" v-model="form.oce_name" />
 
                             <div v-if="form.type === 'venta'">
-                                <InputLabel value="Estatus de OCE" />
-                                <el-select v-model="form.oce_status" placeholder="Selecciona el estatus" clearable class="!w-full">
+                                <InputLabel value="Estatus de OCE*" />
+                                <el-select v-model="form.oce_status" placeholder="Selecciona el estatus" class="!w-full">
                                     <el-option label="NO MANEJA OC" value="NO MANEJA OC" />
                                     <el-option label="EN ESPERA DE OC" value="EN ESPERA DE OC" />
                                     <el-option label="ENTREGA OC VS FACTURA" value="ENTREGA OC VS FACTURA" />
@@ -774,6 +774,11 @@ export default {
                         return;
                     }
                 }
+            }
+
+            if (this.form.type === 'venta' && !this.form.oce_status) {
+                ElMessage.error('Selecciona el estatus de OCE.');
+                return;
             }
 
             if (this.form.type === 'muestra' && this.pendingSampleProducts.length) {

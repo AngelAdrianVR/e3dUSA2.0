@@ -147,6 +147,7 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $invoice = $sale->invoiceDocuments()->create([
             'type' => SaleInvoiceDocument::TYPE_INVOICE,
             'folio' => 'F-200',
+            'pre_invoice_document_id' => $document->id,
         ]);
 
         $this->actingAs($billing)
@@ -166,6 +167,35 @@ class BillingPreInvoiceWorkflowTest extends TestCase
             ->assertSessionHasErrors(['pre_invoice']);
 
         $this->assertNull($document->fresh()->status);
+    }
+
+    public function test_a_pre_invoice_can_be_reviewed_even_when_another_pre_invoice_is_stamped(): void
+    {
+        [$sale, $document, $seller] = $this->makeSaleWithPreInvoice();
+        $this->attachPreInvoiceFile($sale, $document->folio);
+
+        // Segunda pre-factura de la misma orden, con sus propios archivos.
+        $sale->update(['pre_invoice_folio' => 'PF-100, PF-101']);
+        $sale->syncInvoiceDocuments();
+        $second = $sale->invoiceDocuments()->where('folio', 'PF-101')->firstOrFail();
+        $this->attachPreInvoiceFile($sale, 'PF-101');
+
+        // La primera pre-factura ya está timbrada y con archivos cargados.
+        $document->update(['status' => SaleInvoiceDocument::STATUS_STAMPING_REQUESTED]);
+        $sale->addInvoiceDocument('F-100', $document->refresh());
+        $sale->addMedia(UploadedFile::fake()->create('factura.pdf', 50, 'application/pdf'))
+            ->withCustomProperties(['folio' => 'F-100', 'document_type' => SaleInvoiceDocument::TYPE_INVOICE])
+            ->toMediaCollection('invoice_pdf');
+
+        $this->assertTrue($sale->fresh()->hasUploadedStampedInvoiceFileFor($document->refresh()));
+        $this->assertFalse($sale->fresh()->hasUploadedStampedInvoiceFileFor($second));
+
+        // La segunda pre-factura conserva su proceso de revisión independiente.
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-document-review', [$sale, $second]), ['action' => 'accept'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(SaleInvoiceDocument::STATUS_ACCEPTED, $second->fresh()->status);
     }
 
     public function test_uploading_an_updated_pre_invoice_links_it_to_the_selected_folio_and_notifies_the_seller(): void
@@ -253,11 +283,17 @@ class BillingPreInvoiceWorkflowTest extends TestCase
             ['F-900'],
             $documents->where('type', SaleInvoiceDocument::TYPE_INVOICE)->pluck('folio')->values()->all()
         );
+
+        // Los folios capturados con el selector no pertenecen a ninguna pre-factura.
+        $this->assertTrue(
+            $documents->where('type', SaleInvoiceDocument::TYPE_INVOICE)->first()->is_independent
+        );
     }
 
     public function test_registering_an_invoice_document_links_it_to_its_pre_invoice(): void
     {
         [$sale, $document] = $this->makeSaleWithPreInvoice();
+        $document->update(['status' => SaleInvoiceDocument::STATUS_ACCEPTED]);
         $billing = $this->makeBillingUser();
 
         $this->actingAs($billing)
@@ -275,6 +311,38 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $this->assertSame($document->id, $invoice->pre_invoice_document_id);
         $this->assertSame('F-200', $sale->fresh()->stamped_invoice_folio);
         $this->assertSame('Timbrada', $sale->fresh()->billing_status);
+    }
+
+    public function test_registering_an_invoice_document_requires_an_accepted_pre_invoice(): void
+    {
+        [$sale, $document] = $this->makeSaleWithPreInvoice();
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->post(route('billing.invoice-documents.store', $sale), [
+                'folio' => 'F-200',
+                'pre_invoice_document_id' => $document->id,
+            ])
+            ->assertSessionHasErrors(['folio']);
+
+        $this->assertSame(0, $sale->fresh()->invoiceDocuments()->where('type', SaleInvoiceDocument::TYPE_INVOICE)->count());
+
+        $document->update([
+            'status' => SaleInvoiceDocument::STATUS_STAMPING_REQUESTED,
+            'stamping_requested_at' => now(),
+        ]);
+
+        $this->actingAs($billing)
+            ->post(route('billing.invoice-documents.store', $sale), [
+                'folio' => 'F-200',
+                'pre_invoice_document_id' => $document->id,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(
+            $document->id,
+            $sale->fresh()->invoiceDocuments()->where('folio', 'F-200')->firstOrFail()->pre_invoice_document_id
+        );
     }
 
     public function test_registering_an_unrelated_invoice_document_leaves_it_without_pre_invoice(): void
@@ -337,6 +405,7 @@ class BillingPreInvoiceWorkflowTest extends TestCase
     public function test_saving_folios_keeps_the_link_between_pre_invoice_and_invoice(): void
     {
         [$sale, $document] = $this->makeSaleWithPreInvoice();
+        $document->update(['status' => SaleInvoiceDocument::STATUS_ACCEPTED]);
         $billing = $this->makeBillingUser();
 
         $this->actingAs($billing)
@@ -365,6 +434,7 @@ class BillingPreInvoiceWorkflowTest extends TestCase
     {
         [$sale, $document] = $this->makeSaleWithPreInvoice();
         $this->attachPreInvoiceFile($sale, $document->folio);
+        $document->update(['status' => SaleInvoiceDocument::STATUS_ACCEPTED]);
         $billing = $this->makeBillingUser();
 
         $this->actingAs($billing)
@@ -392,6 +462,7 @@ class BillingPreInvoiceWorkflowTest extends TestCase
     public function test_deleting_an_invoice_folio_updates_the_stamped_folios_and_billing_status(): void
     {
         [$sale, $document] = $this->makeSaleWithPreInvoice();
+        $document->update(['status' => SaleInvoiceDocument::STATUS_ACCEPTED]);
         $billing = $this->makeBillingUser();
 
         $this->actingAs($billing)
@@ -570,6 +641,145 @@ class BillingPreInvoiceWorkflowTest extends TestCase
             return str_contains($data['message'], 'CANCELADA')
                 && str_contains($data['message'], 'F-NEW');
         });
+    }
+
+    public function test_completing_a_cancellation_registers_the_folio_entered_by_billing(): void
+    {
+        [$sale, $preInvoice, $seller] = $this->makeSaleWithPreInvoice();
+        $invoice = $sale->invoiceDocuments()->create([
+            'type' => SaleInvoiceDocument::TYPE_INVOICE,
+            'folio' => 'F-OLD',
+            'pre_invoice_document_id' => $preInvoice->id,
+        ]);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.store', $sale), [
+                'document_id' => $invoice->id,
+                'cte' => 'CTE-123',
+                'replacement_folio' => 'F-VENDEDOR',
+                'reason_code' => 'RS',
+                'evidence' => UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG)),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $cancellation = InvoiceCancellationRequest::firstOrFail();
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->post(route('billing.invoice-cancellation-requests.complete', [$sale, $cancellation]), [
+                'replacement_folio' => 'F-REAL',
+                'replacement_pdf' => [UploadedFile::fake()->create('factura.pdf', 50, 'application/pdf')],
+            ])
+            ->assertSessionHasNoErrors();
+
+        // El folio timbrado es el que captura facturación, no el del formulario del vendedor.
+        $this->assertSame('F-REAL', $sale->fresh()->stamped_invoice_folio);
+        $this->assertNull($sale->invoiceDocuments()->where('folio', 'F-VENDEDOR')->first());
+        $this->assertSame('F-REAL', $cancellation->fresh()->replacement_folio);
+
+        $replacement = $sale->invoiceDocuments()->where('folio', 'F-REAL')->firstOrFail();
+        $this->assertSame($preInvoice->id, $replacement->pre_invoice_document_id);
+    }
+
+    public function test_billing_requests_table_hides_pre_invoices_that_already_have_a_stamped_invoice(): void
+    {
+        [$sale, $document] = $this->makeDashboardSale();
+
+        $document->update([
+            'status' => SaleInvoiceDocument::STATUS_STAMPING_REQUESTED,
+            'stamping_requested_at' => now(),
+        ]);
+
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->get(route('billing.dashboard'))
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page->has('billingRequests', 1));
+
+        // Al registrar el folio timbrado desde la columna de la pre-factura, la
+        // solicitud deja de aparecer en la tabla de pendientes.
+        $sale->addInvoiceDocument('F-200', $document->refresh());
+
+        $this->actingAs($billing)
+            ->get(route('billing.dashboard'))
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page->has('billingRequests', 0));
+    }
+
+    public function test_registering_an_existing_independent_folio_links_it_to_the_pre_invoice(): void
+    {
+        [$sale, $document] = $this->makeSaleWithPreInvoice();
+        $document->update(['status' => SaleInvoiceDocument::STATUS_ACCEPTED]);
+        $billing = $this->makeBillingUser();
+
+        // Se registra primero desde el selector: queda sin pre-factura.
+        $this->actingAs($billing)
+            ->put(route('billing.update-folios', $sale), [
+                'pre_invoice_folio' => 'PF-100',
+                'stamped_invoice_folio' => 'F-500',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $invoice = $sale->fresh()->invoiceDocuments()->where('folio', 'F-500')->firstOrFail();
+        $this->assertNull($invoice->pre_invoice_document_id);
+        $this->assertTrue($invoice->is_independent);
+
+        // Al capturarlo desde la columna de su pre-factura se vincula, sin duplicar.
+        $this->actingAs($billing)
+            ->post(route('billing.invoice-documents.store', $sale), [
+                'folio' => 'F-500',
+                'pre_invoice_document_id' => $document->id,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $invoice->refresh();
+        $this->assertSame($document->id, $invoice->pre_invoice_document_id);
+        $this->assertFalse($invoice->is_independent);
+        $this->assertSame(1, $sale->fresh()->invoiceDocuments()->where('folio', 'F-500')->count());
+    }
+
+    public function test_billing_requests_table_shows_changes_requested_even_with_a_linked_invoice(): void
+    {
+        [$sale, $document] = $this->makeDashboardSale();
+
+        $document->update([
+            'status' => SaleInvoiceDocument::STATUS_CHANGES_REQUESTED,
+            'review_reason' => 'El cliente pidió corregir el RFC.',
+        ]);
+
+        // Aun con una factura registrada, la solicitud de cambios sigue pendiente.
+        $sale->addInvoiceDocument('F-200', $document->refresh());
+
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->get(route('billing.dashboard'))
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page->has('billingRequests', 1));
+    }
+
+    private function makeDashboardSale(): array
+    {
+        $seller = User::factory()->create();
+        $branch = Branch::create([
+            'name' => 'Sucursal de prueba',
+            'password' => bcrypt('password'),
+            'status' => 'Cliente',
+        ]);
+
+        // El dashboard solo considera órdenes con id >= 4000.
+        $sale = Sale::unguarded(fn () => Sale::create([
+            'id' => 4001,
+            'branch_id' => $branch->id,
+            'user_id' => $seller->id,
+            'status' => 'Autorizada',
+            'type' => 'venta',
+            'total_amount' => 100,
+            'billing_status' => 'Pre-facturada',
+            'pre_invoice_folio' => 'PF-100',
+        ]));
+
+        $sale->syncInvoiceDocuments();
+
+        return [$sale, $sale->invoiceDocuments()->firstOrFail()];
     }
 
     private function attachPreInvoiceFile(Sale $sale, string $folio): void

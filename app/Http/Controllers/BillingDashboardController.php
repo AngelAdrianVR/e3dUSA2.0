@@ -130,11 +130,26 @@ class BillingDashboardController extends Controller
                 'sale.cancellationRequests.media',
             ])
             ->where('type', SaleInvoiceDocument::TYPE_PRE_INVOICE)
-            ->whereIn('status', [
-                SaleInvoiceDocument::STATUS_REJECTED,
-                SaleInvoiceDocument::STATUS_CHANGES_REQUESTED,
-                SaleInvoiceDocument::STATUS_STAMPING_REQUESTED,
-            ])
+            // Solicitudes que siguen requiriendo atención: rechazos, cambios
+            // solicitados y timbrados pendientes de registrar su factura.
+            ->where(function ($query) {
+                $query->whereIn('status', [
+                    SaleInvoiceDocument::STATUS_REJECTED,
+                    SaleInvoiceDocument::STATUS_CHANGES_REQUESTED,
+                ])
+                    // Una solicitud de timbrado se resuelve cuando la pre-factura
+                    // ya tiene registrada su factura timbrada vigente.
+                    ->orWhere(function ($stampingQuery) {
+                        $stampingQuery->where('status', SaleInvoiceDocument::STATUS_STAMPING_REQUESTED)
+                            ->whereDoesntHave('invoiceDocuments', function ($invoices) {
+                                $invoices->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+                                    ->where(function ($statusQuery) {
+                                        $statusQuery->whereNull('status')
+                                            ->orWhere('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+                                    });
+                            });
+                    });
+            })
             ->whereHas('sale', fn ($q) => $q->whereNotIn('status', ['Pendiente', 'Cancelada']))
             ->latest('updated_at')
             ->limit(50)
@@ -283,14 +298,47 @@ class BillingDashboardController extends Controller
                     'folio' => 'La pre-factura seleccionada no pertenece a esta orden.',
                 ]);
             }
+
+            // Solo se puede timbrar una pre-factura aceptada o con timbrado solicitado.
+            $stampableStatuses = [
+                SaleInvoiceDocument::STATUS_ACCEPTED,
+                SaleInvoiceDocument::STATUS_STAMPING_REQUESTED,
+            ];
+
+            if (!in_array($preInvoice->status, $stampableStatuses, true)) {
+                return back()->withErrors([
+                    'folio' => 'Para registrar folio de factura timbrada es necesario que se acepte la pre-factura.',
+                ]);
+            }
         }
 
-        $exists = $sale->invoiceDocuments()
+        $existing = $sale->invoiceDocuments()
             ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
             ->where('folio', $folio)
-            ->exists();
+            ->first();
 
-        if ($exists) {
+        if ($existing) {
+            // Un folio registrado desde el selector (sin pre-factura) se puede
+            // vincular desde la columna derecha de su pre-factura sin duplicarlo.
+            $canLink = $preInvoice
+                && !$existing->pre_invoice_document_id
+                && !$existing->isCancelled();
+
+            if ($canLink) {
+                $existing->update([
+                    'pre_invoice_document_id' => $preInvoice->id,
+                    'is_independent' => false,
+                ]);
+
+                $sale->refreshStampedInvoiceFolios();
+
+                return back()->with('success', 'Factura timbrada vinculada a su pre-factura.');
+            }
+
+            if ($preInvoice && (int) $existing->pre_invoice_document_id === (int) $preInvoice->id) {
+                return back()->with('success', 'La factura ya está vinculada a esta pre-factura.');
+            }
+
             return back()->withErrors([
                 'folio' => 'Ya existe una factura con ese folio en esta orden.',
             ]);
@@ -392,6 +440,7 @@ class BillingDashboardController extends Controller
             'replacement_pdf.*' => ['file', 'mimes:pdf', 'max:10240'],
             'replacement_xml' => ['nullable', 'array'],
             'replacement_xml.*' => ['file', 'mimes:xml,txt', 'max:10240'],
+            'replacement_folio' => ['nullable', 'string', 'max:255'],
             'cancellation_evidence' => ['nullable', 'array', 'max:3'],
             'cancellation_evidence.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             'processing_notes' => ['nullable', 'string', 'max:2000'],
@@ -412,11 +461,11 @@ class BillingDashboardController extends Controller
             ]);
         }
 
-        $replacementFolio = trim((string) $cancellationRequest->replacement_folio);
+        $replacementFolio = trim((string) ($request->input('replacement_folio') ?: $cancellationRequest->replacement_folio));
 
         if ($replacementFolio === '') {
             return back()->withErrors([
-                'replacement_folio' => 'La solicitud no tiene un folio de factura sustituta.',
+                'replacement_folio' => 'Indica el folio de la factura nueva que sustituye a la cancelada.',
             ]);
         }
 
@@ -461,6 +510,7 @@ class BillingDashboardController extends Controller
 
         $cancellationRequest->update([
             'status' => InvoiceCancellationRequest::STATUS_COMPLETED,
+            'replacement_folio' => $replacementFolio,
             'processed_by_id' => $user->id,
             'processed_by_name' => $user->name,
             'processed_at' => now(),
