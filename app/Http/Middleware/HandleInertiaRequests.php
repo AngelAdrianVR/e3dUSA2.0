@@ -202,6 +202,7 @@ class HandleInertiaRequests extends Middleware
         $settings = [
             Setting::ALLOW_DUPLICATE_CONTACTS => false,
             Setting::ALLOW_MULTIPLE_INVOICE_FILES => true,
+            Setting::AI_ASSISTANT_ENABLED => true,
         ];
 
         if ($user) {
@@ -213,6 +214,9 @@ class HandleInertiaRequests extends Middleware
                     : false,
                 Setting::ALLOW_MULTIPLE_INVOICE_FILES => array_key_exists(Setting::ALLOW_MULTIPLE_INVOICE_FILES, $settingValues)
                     ? (bool) $settingValues[Setting::ALLOW_MULTIPLE_INVOICE_FILES]
+                    : true,
+                Setting::AI_ASSISTANT_ENABLED => array_key_exists(Setting::AI_ASSISTANT_ENABLED, $settingValues)
+                    ? (bool) $settingValues[Setting::AI_ASSISTANT_ENABLED]
                     : true,
             ];
         }

@@ -15,6 +15,7 @@ class SettingController extends Controller
     private const EDITABLE_SETTINGS = [
         Setting::ALLOW_DUPLICATE_CONTACTS => false,
         Setting::ALLOW_MULTIPLE_INVOICE_FILES => true,
+        Setting::AI_ASSISTANT_ENABLED => true,
     ];
 
     /**

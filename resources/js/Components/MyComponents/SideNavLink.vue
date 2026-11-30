@@ -93,13 +93,13 @@ const widthClass = computed(() => {
 
 // Clases para el contenedor del link/botón
 const classes = computed(() => {
-    const baseClasses = 'relative flex items-center justify-center size-12 rounded-lg transition-colors duration-200';
+    const baseClasses = 'relative flex items-center justify-center size-12 rounded-2xl transition-all duration-200 ease-out';
 
     if (props.active) {
-        return `${baseClasses} bg-gray-200 dark:bg-zinc-600 text-gray-600 dark:text-gray-200`;
+        return `${baseClasses} bg-gradient-to-br from-white to-primary/5 text-primary shadow-[0_8px_18px_-12px_rgba(3,85,181,0.6)] ring-1 ring-primary/10 dark:from-zinc-700 dark:to-zinc-700/60 dark:text-white dark:ring-white/10`;
     }
 
-    return `${baseClasses} text-gray-500 hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-zinc-700`;
+    return `${baseClasses} text-gray-500 hover:bg-gray-900/5 hover:text-gray-700 active:scale-95 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200`;
 });
 </script>
 
@@ -120,11 +120,11 @@ const classes = computed(() => {
 
                     <div v-show="open"
                          ref="panelEl"
-                         class="z-50 rounded-xl shadow-lg overflow-y-auto"
+                         class="z-50 rounded-[1.5rem] shadow-xl ring-1 ring-gray-900/5 dark:ring-white/10 overflow-y-auto"
                          :class="[widthClass]"
                          :style="panelStyle"
                          @click="open = false">
-                        <div class="rounded-xl ring-1 ring-black ring-opacity-5" :class="contentClasses">
+                        <div class="rounded-[1.5rem]" :class="contentClasses">
                             <slot name="content" />
                         </div>
                     </div>
@@ -137,7 +137,7 @@ const classes = computed(() => {
         </Link>
 
         <div v-if="!open"
-             class="absolute left-full top-2 ml-4 px-4 py-2 bg-zinc-800 dark:bg-slate-900 text-white text-xs rounded-md whitespace-nowrap
+             class="absolute left-full top-2 ml-3 px-3.5 py-2 bg-slate-900/95 dark:bg-slate-800/95 text-white text-xs rounded-xl shadow-xl ring-1 ring-white/10 whitespace-nowrap
                     invisible opacity-0 group-hover:visible group-hover:opacity-100 transition-opacity duration-200 z-50">
             <span>{{ props.label }}</span>
             <!-- Información extra dentro del mismo tooltip (ej. tarea en proceso) -->

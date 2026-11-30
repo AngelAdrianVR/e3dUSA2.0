@@ -45,6 +45,35 @@
 
             <div class="bg-white dark:bg-slate-900 shadow-sm rounded-lg border border-gray-200 dark:border-slate-700 p-5 space-y-4">
                 <h3 class="text-sm font-bold text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-slate-700 pb-2">
+                    Asistente IA
+                </h3>
+
+                <div class="rounded-lg border border-gray-200 dark:border-slate-700 p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                    <div class="flex-1">
+                        <p class="font-semibold text-gray-800 dark:text-gray-100">Asistente IA en el sidenav</p>
+                        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                            Al activarlo, hacer clic en el logo del menú lateral abre un chat de demostración de
+                            Emblems AI. Desactívalo si prefieres que el logo no abra el asistente.
+                        </p>
+                        <p class="text-xs text-gray-400 dark:text-gray-500 mt-2">
+                            El chat es una simulación: todavía no está conectado a un modelo de IA real.
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2 sm:pt-1">
+                        <el-switch
+                            :model-value="!!settings?.ai_assistant_enabled"
+                            :disabled="processing"
+                            active-text="Activo"
+                            inactive-text="Inactivo"
+                            inline-prompt
+                            @change="updateSetting('ai_assistant_enabled', $event)"
+                        />
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 shadow-sm rounded-lg border border-gray-200 dark:border-slate-700 p-5 space-y-4">
+                <h3 class="text-sm font-bold text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-slate-700 pb-2">
                     Facturación
                 </h3>
 

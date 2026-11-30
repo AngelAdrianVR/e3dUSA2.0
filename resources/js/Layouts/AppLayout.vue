@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, nextTick, computed, watch } from 'vue';
+import { ref, onMounted, onUnmounted, nextTick, computed, watch } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import ApplicationMark from '@/Components/ApplicationMark.vue';
 import Banner from '@/Components/Banner.vue';
@@ -16,6 +16,7 @@ import AttendanceTracker from "@/Components/MyComponents/AttendanceTracker.vue";
 import axios from 'axios';
 import { useNavigation } from '@/Composables/useNavigation.js';
 import MobileNavLink from '@/Components/MyComponents/MobileNavLink.vue';
+import AiLogoButton from "@/Components/MyComponents/AiLogoButton.vue";
 
 defineProps({
     title: String,
@@ -28,6 +29,13 @@ const isDarkMode = ref(localStorage.getItem('darkMode') === 'true');
 const darkModeSwitch = ref(localStorage.getItem('darkMode') === 'true');
 const isFocused = ref(false);
 const searchInput = ref(null);
+
+// Controla el fade de entrada al cargar cada vista.
+const isViewEntering = ref(true);
+let removeViewFinishListener = null;
+
+// El asistente simulado se controla desde Configuraciones (global).
+const aiAssistantEnabled = computed(() => page.props.settings?.ai_assistant_enabled ?? true);
 
 // Usamos el nuevo composable para obtener los menús
 const { menus } = useNavigation(route);
@@ -239,8 +247,23 @@ const handleMobileMenuAction = (action) => {
     }
 };
 
+// Abre el asistente IA montado en el SideNav desde la barra superior móvil.
+const openAiChatFromLayout = () => {
+    window.dispatchEvent(new CustomEvent('open-ai-chat'));
+};
+
 onMounted(() => {
     document.documentElement.classList.toggle('dark', isDarkMode.value);
+
+    // Reinicia el fade del contenido después de cada navegación de Inertia.
+    removeViewFinishListener = router.on('finish', () => {
+        isViewEntering.value = false;
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                isViewEntering.value = true;
+            });
+        });
+    });
 
     // Verificar si hay actualización pendiente al cargar
     if (popupRelease.value) {
@@ -248,6 +271,12 @@ onMounted(() => {
         setTimeout(() => {
             showUpdateModal.value = true;
         }, 1000);
+    }
+});
+
+onUnmounted(() => {
+    if (removeViewFinishListener) {
+        removeViewFinishListener();
     }
 });
 
@@ -385,7 +414,14 @@ onMounted(() => {
                     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-between">
                         <!-- logotipo -->
                         <div class="flex items-center justify-center">
-                            <img src="/images/logo.png" alt="Logo" class="h-8 w-auto">
+                            <img src="/images/logo.png" alt="Logo" class="hidden h-8 w-auto md:block">
+                            <!-- Acceso al asistente IA en móvil -->
+                            <AiLogoButton
+                                size="sm"
+                                :enabled="aiAssistantEnabled"
+                                class="md:hidden"
+                                @click="openAiChatFromLayout"
+                            />
                         </div>
                         
                         <div class="flex justify-end h-14">
@@ -569,6 +605,7 @@ onMounted(() => {
 
                     <!-- Page Content -->
                     <div
+                        :class="{ 'view-enter': isViewEntering }"
                         class="overflow-auto h-[calc(100vh-4rem)] rounded-3xl lg:rounded-l-3xl z-10 bg-[#f2f2f2] dark:bg-zinc-700 p-3 md:p-5 selection:bg-indigo-300 selection:text-white">
                         <slot />
                     </div>
@@ -708,5 +745,19 @@ onMounted(() => {
 }
 .animate-fade-in-up {
     animation: fadeInUp 0.4s ease-out forwards;
+}
+
+/* Fade sutil al cargar cada vista (solo opacidad para no romper position: fixed) */
+@keyframes viewFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+.view-enter {
+    animation: viewFadeIn 0.28s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+    .view-enter {
+        animation: none;
+    }
 }
 </style>

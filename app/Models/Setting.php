@@ -18,6 +18,11 @@ class Setting extends Model
      */
     public const ALLOW_MULTIPLE_INVOICE_FILES = 'allow_multiple_invoice_files';
 
+    /**
+     * Muestra el asistente IA simulado al hacer clic en el logo del sidenav.
+     */
+    public const AI_ASSISTANT_ENABLED = 'ai_assistant_enabled';
+
     protected $fillable = ['key', 'value'];
 
     public static function get(string $key, ?string $default = null): ?string
