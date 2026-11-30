@@ -270,16 +270,6 @@
 
                         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
                             <TextInput v-if="form.type === 'venta'" label="OCE (Orden Compra Externa)" :error="form.errors.oce_name" v-model="form.oce_name" />
-
-                            <div v-if="form.type === 'venta'">
-                                <InputLabel value="Estatus de OCE*" />
-                                <el-select v-model="form.oce_status" placeholder="Selecciona el estatus" class="!w-full">
-                                    <el-option label="NO MANEJA OC" value="NO MANEJA OC" />
-                                    <el-option label="EN ESPERA DE OC" value="EN ESPERA DE OC" />
-                                    <el-option label="ENTREGA OC VS FACTURA" value="ENTREGA OC VS FACTURA" />
-                                </el-select>
-                                <InputError :message="form.errors.oce_status" />
-                            </div>
                             
                             <div>
                                 <InputLabel value="Moneda general*" />
@@ -313,6 +303,16 @@
                                 <FileUploader @files-selected="form.oce_media = $event" :multiple="true" acceptedFormat="Todo" :max-files="3" :max-file-size="10" />
                             </div>
                             <div></div> <!-- Espaciador -->
+
+                            <div v-if="form.type === 'venta' && !hasOceFile" class="col-span-full">
+                                <InputLabel value="Estatus de OCE*" />
+                                <el-select v-model="form.oce_status" placeholder="Selecciona el estatus" class="!w-full">
+                                    <el-option label="NO MANEJA OC" value="NO MANEJA OC" />
+                                    <el-option label="EN ESPERA DE OC" value="EN ESPERA DE OC" />
+                                    <el-option label="ENTREGA OC VS FACTURA" value="ENTREGA OC VS FACTURA" />
+                                </el-select>
+                                <InputError :message="form.errors.oce_status" />
+                            </div>
 
                             <div class="col-span-full">
                                 <TextInput :label="form.type === 'muestra' ? 'Notas adicionales de la Orden de Venta' : 'Notas generales'" v-model="form.notes" :error="form.errors.notes" :isTextarea="true" :placeholder="form.type === 'muestra' ? 'Notas adicionales de la orden (opcional). Ej. motivo del regalo, referencia de la muestra, indicaciones para facturación...' : 'Orden de compra, Sucursal, Indicar si hay algun convenio especial para esta venta o cualquier detalle relevante.'" />
@@ -660,11 +660,27 @@ export default {
                 // Permitir margen de centavos para redondeo
                 return parseFloat(p.price) < (parseFloat(minPrice) - 0.01);
             });
+        },
+        // El estatus de OCE solo se captura cuando aún no se tiene el archivo de la OC.
+        hasOceFile() {
+            const pending = Array.isArray(this.form.oce_media) ? this.form.oce_media.length : 0;
+
+            return pending > 0 || this.oceMediaFiles.length > 0;
         }
     },
     watch: {
         hasLowPrices(newVal) {
             this.form.has_low_price = newVal;
+        },
+        hasOceFile: {
+            immediate: true,
+            handler(hasFile) {
+                if (hasFile && ['EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'].includes(this.form.oce_status)) {
+                    this.form.oce_status = 'OC CARGADO';
+                } else if (!hasFile && this.form.oce_status === 'OC CARGADO') {
+                    this.form.oce_status = '';
+                }
+            },
         },
         branches(newVal) {
             this.localBranches = [...newVal];
@@ -719,7 +735,7 @@ export default {
                 }
             }
 
-            if (this.form.type === 'venta' && !this.form.oce_status) {
+            if (this.form.type === 'venta' && !this.hasOceFile && !this.form.oce_status) {
                 ElMessage.error('Selecciona el estatus de OCE.');
                 return;
             }

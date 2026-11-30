@@ -151,6 +151,47 @@ class Sale extends Model implements HasMedia, Auditable
     }
 
     /**
+     * Crea los documentos que falten a partir de los folios capturados antes de
+     * existir `sale_invoice_documents` (OVs antiguas). Las facturas quedan sin
+     * vínculo para emparejarse por orden con su pre-factura y poder recibir sus
+     * archivos. Solo actúa cuando la orden aún no tiene documentos de ese tipo.
+     */
+    public function materializeLegacyInvoiceDocuments(): void
+    {
+        $created = false;
+
+        $foliosByType = [
+            SaleInvoiceDocument::TYPE_PRE_INVOICE => $this->pre_invoice_folio,
+            SaleInvoiceDocument::TYPE_INVOICE => $this->stamped_invoice_folio,
+        ];
+
+        foreach ($foliosByType as $type => $value) {
+            if ($this->invoiceDocuments()->where('type', $type)->exists()) {
+                continue;
+            }
+
+            $folios = collect(explode(',', (string) $value))
+                ->map(fn ($folio) => trim((string) $folio))
+                ->filter()
+                ->unique()
+                ->values();
+
+            foreach ($folios as $folio) {
+                $this->invoiceDocuments()->firstOrCreate(
+                    ['type' => $type, 'folio' => $folio],
+                    ['is_independent' => false]
+                );
+
+                $created = true;
+            }
+        }
+
+        if ($created) {
+            $this->unsetRelation('invoiceDocuments');
+        }
+    }
+
+    /**
      * Registra un folio de factura timbrada, opcionalmente vinculado a la
      * pre-factura que le dio origen. Mantiene `stamped_invoice_folio` en sincronía.
      */

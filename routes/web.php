@@ -344,6 +344,12 @@ Route::get('/billing/{sale}/details', [BillingDashboardController::class, 'detai
 Route::post('/billing/{sale}/invoice-documents', [BillingDashboardController::class, 'storeInvoiceDocument'])
     ->middleware(['auth'])
     ->name('billing.invoice-documents.store');
+Route::put('/billing/{sale}/invoice-documents/{document}', [BillingDashboardController::class, 'updateInvoiceDocument'])
+    ->middleware(['auth'])
+    ->name('billing.invoice-documents.update');
+Route::post('/billing/{sale}/invoice-media/{media}/assign', [BillingDashboardController::class, 'assignInvoiceMedia'])
+    ->middleware(['auth'])
+    ->name('billing.invoice-media.assign');
 Route::delete('/billing/{sale}/invoice-documents/{document}', [BillingDashboardController::class, 'destroyInvoiceDocument'])
     ->middleware(['auth'])
     ->name('billing.invoice-documents.destroy');

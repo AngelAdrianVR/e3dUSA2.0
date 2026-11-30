@@ -150,7 +150,7 @@
                         <div class="w-full md:w-1/3">
                             <el-input
                                 v-model="filters.search"
-                                placeholder="Buscar por ID de OV, Razón social o Sucursal..."
+                                placeholder="Buscar por folio (OV-5753), Razón social o Sucursal..."
                                 clearable
                                 @input="debouncedSearch"
                                 :prefix-icon="'Search'"
@@ -404,9 +404,18 @@ export default {
             this.filters.search = '';
             this.syncUrl();
         },
-        openDetailsModal(sale) {
+        async openDetailsModal(sale) {
             this.selectedSale = sale;
             this.detailsModalVisible = true;
+
+            // Se consultan los datos actualizados para que las órdenes antiguas
+            // generen sus documentos de folio y muestren sus columnas de archivos.
+            try {
+                const { data } = await window.axios.get(route('billing.sale-details', sale.id));
+                this.selectedSale = data;
+            } catch (error) {
+                // Se conserva la orden cargada en la tabla si la consulta falla.
+            }
         },
         handleModalSaved() {
             router.reload({ only: ['salesForBilling', 'kpis', 'billingRequests'] });

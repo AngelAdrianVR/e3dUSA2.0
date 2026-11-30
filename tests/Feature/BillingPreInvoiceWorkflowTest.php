@@ -313,19 +313,23 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $this->assertSame('Timbrada', $sale->fresh()->billing_status);
     }
 
-    public function test_registering_an_invoice_document_requires_an_accepted_pre_invoice(): void
+    public function test_registering_an_invoice_document_links_it_even_when_the_pre_invoice_is_not_accepted(): void
     {
         [$sale, $document] = $this->makeSaleWithPreInvoice();
         $billing = $this->makeBillingUser();
 
+        // El aviso de pre-factura no aceptada ya no bloquea el registro del folio.
         $this->actingAs($billing)
             ->post(route('billing.invoice-documents.store', $sale), [
                 'folio' => 'F-200',
                 'pre_invoice_document_id' => $document->id,
             ])
-            ->assertSessionHasErrors(['folio']);
+            ->assertSessionHasNoErrors();
 
-        $this->assertSame(0, $sale->fresh()->invoiceDocuments()->where('type', SaleInvoiceDocument::TYPE_INVOICE)->count());
+        $invoice = $sale->fresh()->invoiceDocuments()->where('folio', 'F-200')->firstOrFail();
+
+        $this->assertSame($document->id, $invoice->pre_invoice_document_id);
+        $this->assertFalse($invoice->is_independent);
 
         $document->update([
             'status' => SaleInvoiceDocument::STATUS_STAMPING_REQUESTED,
@@ -334,14 +338,14 @@ class BillingPreInvoiceWorkflowTest extends TestCase
 
         $this->actingAs($billing)
             ->post(route('billing.invoice-documents.store', $sale), [
-                'folio' => 'F-200',
+                'folio' => 'F-201',
                 'pre_invoice_document_id' => $document->id,
             ])
             ->assertSessionHasNoErrors();
 
         $this->assertSame(
             $document->id,
-            $sale->fresh()->invoiceDocuments()->where('folio', 'F-200')->firstOrFail()->pre_invoice_document_id
+            $sale->fresh()->invoiceDocuments()->where('folio', 'F-201')->firstOrFail()->pre_invoice_document_id
         );
     }
 
@@ -531,6 +535,139 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $this->assertNotNull($invoice->fresh());
     }
 
+    public function test_renaming_a_folio_keeps_its_files_and_updates_the_sale(): void
+    {
+        [$sale, $document] = $this->makeSaleWithPreInvoice();
+        $this->attachPreInvoiceFile($sale, $document->folio);
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->put(route('billing.invoice-documents.update', [$sale, $document]), ['folio' => 'PF-101'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('PF-101', $document->fresh()->folio);
+        $this->assertSame('PF-101', $sale->fresh()->pre_invoice_folio);
+
+        $media = $sale->fresh()->getMedia('pre_invoice_pdf')->first();
+        $this->assertSame('PF-101', $media->custom_properties['folio']);
+    }
+
+    public function test_renaming_a_folio_to_an_existing_one_is_rejected(): void
+    {
+        $sale = $this->makeSaleWithPreInvoice()[0];
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->put(route('billing.update-folios', $sale), ['pre_invoice_folio' => 'PF-100, PF-101'])
+            ->assertSessionHasNoErrors();
+
+        $document = $sale->fresh()->invoiceDocuments()->where('folio', 'PF-101')->firstOrFail();
+
+        $this->actingAs($billing)
+            ->put(route('billing.invoice-documents.update', [$sale, $document]), ['folio' => 'PF-100'])
+            ->assertSessionHasErrors(['folio']);
+
+        $this->assertSame('PF-101', $document->fresh()->folio);
+    }
+
+    public function test_opening_details_creates_the_missing_documents_without_assigning_legacy_files(): void
+    {
+        $sale = $this->makeLegacySale('624E, 625E, 626E', null);
+
+        // Archivos de una carga anterior: quedaron sin folio en las colecciones de factura.
+        foreach (['uno.pdf', 'dos.pdf', 'tres.pdf'] as $name) {
+            $sale->addMedia(UploadedFile::fake()->create($name, 50, 'application/pdf'))
+                ->toMediaCollection('invoice_pdf');
+        }
+
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->getJson(route('billing.sale-details', $sale))
+            ->assertOk()
+            ->assertJsonPath('invoice_documents.0.folio', '624E')
+            ->assertJsonPath('invoice_documents.2.folio', '626E');
+
+        $documents = $sale->fresh()->invoiceDocuments()->orderBy('id')->get();
+        $this->assertSame(['624E', '625E', '626E'], $documents->pluck('folio')->all());
+        $this->assertFalse($documents->first()->is_independent);
+
+        // Los archivos no se asignan solos: el usuario los coloca manualmente.
+        $media = $sale->fresh()->media()->orderBy('id')->get();
+        $this->assertSame('invoice_pdf', $media->first()->collection_name);
+        $this->assertEmpty($media->first()->custom_properties['folio'] ?? null);
+    }
+
+    public function test_a_legacy_file_can_be_assigned_manually_to_a_folio(): void
+    {
+        $sale = $this->makeLegacySale('624E, 625E', null);
+        $billing = $this->makeBillingUser();
+
+        $media = $sale->addMedia(UploadedFile::fake()->create('factura.pdf', 50, 'application/pdf'))
+            ->toMediaCollection('invoice_pdf');
+
+        $this->actingAs($billing)
+            ->getJson(route('billing.sale-details', $sale))
+            ->assertOk();
+
+        $this->actingAs($billing)
+            ->post(route('billing.invoice-media.assign', [$sale, $media->id]), [
+                'folio' => '625E',
+                'invoice_kind' => SaleInvoiceDocument::TYPE_PRE_INVOICE,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $media->refresh();
+        $this->assertSame('625E', $media->custom_properties['folio']);
+        $this->assertSame(SaleInvoiceDocument::TYPE_PRE_INVOICE, $media->custom_properties['document_type']);
+        $this->assertSame('pre_invoice_pdf', $media->collection_name);
+    }
+
+    private function makeLegacySale(string $preInvoiceFolio, ?string $stampedInvoiceFolio): Sale
+    {
+        $seller = User::factory()->create();
+        $branch = Branch::create([
+            'name' => 'Sucursal antigua',
+            'password' => bcrypt('password'),
+            'status' => 'Cliente',
+        ]);
+
+        // Orden antigua: folios capturados como texto, sin documentos por folio.
+        return Sale::unguarded(fn () => Sale::create([
+            'id' => 4002,
+            'branch_id' => $branch->id,
+            'user_id' => $seller->id,
+            'status' => 'Autorizada',
+            'type' => 'venta',
+            'total_amount' => 100,
+            'billing_status' => 'Pre-facturada',
+            'pre_invoice_folio' => $preInvoiceFolio,
+            'stamped_invoice_folio' => $stampedInvoiceFolio,
+        ]));
+    }
+
+    public function test_searching_by_folio_finds_orders_from_other_months(): void
+    {
+        [$sale] = $this->makeDashboardSale();
+
+        // La orden pertenece al mes anterior al seleccionado por defecto.
+        $sale->forceFill(['created_at' => now()->subMonthNoOverflow()])->save();
+
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->get(route('billing.dashboard', ['search' => 'OV-' . $sale->id]))
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('salesForBilling.data', 1)
+                ->where('salesForBilling.data.0.id', $sale->id));
+
+        // Sin búsqueda por folio, el mes sigue filtrando la tabla.
+        $this->actingAs($billing)
+            ->get(route('billing.dashboard'))
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->has('salesForBilling.data', 0));
+    }
+
     public function test_requesting_invoice_cancellation_notifies_billing_and_stores_evidence(): void
     {
         [$sale, , $seller] = $this->makeSaleWithPreInvoice();
@@ -544,7 +681,6 @@ class BillingPreInvoiceWorkflowTest extends TestCase
             ->post(route('sales.invoice-cancellation-requests.store', $sale), [
                 'document_id' => $invoice->id,
                 'cte' => 'CTE-123',
-                'replacement_folio' => 'F-NEW',
                 'reason_code' => 'FP',
                 'notes' => 'El cliente cambió de PPD a PUE.',
                 'evidence' => UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG)),
@@ -554,6 +690,8 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $cancellation = InvoiceCancellationRequest::firstOrFail();
 
         $this->assertSame('F-OLD', $cancellation->folio);
+        // El folio sustituto se captura después, en el modal de facturación.
+        $this->assertNull($cancellation->replacement_folio);
         $this->assertSame(InvoiceCancellationRequest::STATUS_PENDING, $cancellation->status);
         $this->assertSame('Cambio de forma de pago PUE o PPD', $cancellation->reason_label);
         $this->assertCount(1, $cancellation->getMedia('request_evidence'));

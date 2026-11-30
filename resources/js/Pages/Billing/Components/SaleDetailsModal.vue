@@ -317,11 +317,30 @@
                                 <el-tag size="small" :type="documentStatusType(pair.preInvoice.status)" effect="plain">
                                     {{ documentStatusLabel(pair.preInvoice.status) }}
                                 </el-tag>
+                                <button v-if="canUploadInvoiceFiles" type="button"
+                                    :title="isEditingDocument(pair.preInvoice) ? 'Terminar edición' : 'Editar folio y archivos'"
+                                    class="text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 px-1"
+                                    @click.stop="toggleDocumentEdit(pair.preInvoice)">
+                                    <i class="fa-solid text-xs"
+                                        :class="isEditingDocument(pair.preInvoice) ? 'fa-xmark' : 'fa-pen-to-square'"></i>
+                                </button>
                                 <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar folio de pre-factura"
                                     class="text-gray-400 hover:text-red-500 px-1" @click.stop="deleteInvoiceDocument(pair.preInvoice)">
                                     <i class="fa-solid fa-trash-can text-xs"></i>
                                 </button>
                             </div>
+                        </div>
+
+                        <!-- Renombrar el folio sin eliminarlo -->
+                        <div v-if="isEditingDocument(pair.preInvoice)" class="flex items-end gap-2 mb-2">
+                            <el-input v-model="documentFolioInputs[pair.preInvoice.id]" size="small"
+                                placeholder="Nombre del folio"
+                                @keyup.enter="renameInvoiceDocument(pair.preInvoice)" />
+                            <el-button size="small" type="primary"
+                                :loading="renamingDocumentId === pair.preInvoice.id"
+                                @click="renameInvoiceDocument(pair.preInvoice)">
+                                Guardar
+                            </el-button>
                         </div>
 
                         <template v-for="kind in ['pdf', 'xml']" :key="'pre-' + pair.preInvoice.id + '-' + kind">
@@ -354,6 +373,12 @@
                                             {{ file.file_name }}
                                         </a>
                                         <div class="flex items-center gap-2 shrink-0">
+                                            <el-select v-if="canUploadInvoiceFiles && isEditingDocument(pair.preInvoice)" size="small" style="width: 140px"
+                                                :model-value="fileFolioSelection(file)" placeholder="Mover a folio"
+                                                @change="assignInvoiceFile(file, $event)">
+                                                <el-option v-for="option in assignableFolios" :key="option.value"
+                                                    :label="option.label" :value="option.value" />
+                                            </el-select>
                                             <a :href="route('sales.invoice-files.download-file', [sale.id, file.id])"
                                                 class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400" title="Descargar">
                                                 <i class="fa-solid fa-download text-xs"></i>
@@ -437,11 +462,30 @@
                                         <i class="fa-solid fa-arrow-right-arrow-left text-xs"></i>
                                     </button>
                                 </el-tooltip>
+                                <button v-if="!isShowingCancelled(pair) && canUploadInvoiceFiles" type="button"
+                                    :title="isEditingDocument(pair.invoice) ? 'Terminar edición' : 'Editar folio y archivos'"
+                                    class="text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 px-1"
+                                    @click.stop="toggleDocumentEdit(pair.invoice)">
+                                    <i class="fa-solid text-xs"
+                                        :class="isEditingDocument(pair.invoice) ? 'fa-xmark' : 'fa-pen-to-square'"></i>
+                                </button>
                                 <button v-if="!isShowingCancelled(pair) && canUploadInvoiceFiles" type="button" title="Eliminar folio de factura"
                                     class="text-gray-400 hover:text-red-500 px-1" @click.stop="deleteInvoiceDocument(pair.invoice)">
                                     <i class="fa-solid fa-trash-can text-xs"></i>
                                 </button>
                             </div>
+                        </div>
+
+                        <!-- Renombrar el folio sin eliminarlo -->
+                        <div v-if="!isShowingCancelled(pair) && isEditingDocument(pair.invoice)" class="flex items-end gap-2 mb-2">
+                            <el-input v-model="documentFolioInputs[pair.invoice.id]" size="small"
+                                placeholder="Nombre del folio"
+                                @keyup.enter="renameInvoiceDocument(pair.invoice)" />
+                            <el-button size="small" type="primary"
+                                :loading="renamingDocumentId === pair.invoice.id"
+                                @click="renameInvoiceDocument(pair.invoice)">
+                                Guardar
+                            </el-button>
                         </div>
 
                         <template v-for="kind in ['pdf', 'xml']" :key="'inv-' + displayedInvoice(pair).id + '-' + kind">
@@ -474,6 +518,13 @@
                                             {{ file.file_name }}
                                         </a>
                                         <div class="flex items-center gap-2 shrink-0">
+                                            <el-select v-if="!isShowingCancelled(pair) && canUploadInvoiceFiles && isEditingDocument(pair.invoice)"
+                                                size="small" style="width: 140px"
+                                                :model-value="fileFolioSelection(file)" placeholder="Mover a folio"
+                                                @change="assignInvoiceFile(file, $event)">
+                                                <el-option v-for="option in assignableFolios" :key="option.value"
+                                                    :label="option.label" :value="option.value" />
+                                            </el-select>
                                             <a :href="route('sales.invoice-files.download-file', [sale.id, file.id])"
                                                 class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400" title="Descargar">
                                                 <i class="fa-solid fa-download text-xs"></i>
@@ -505,11 +556,9 @@
                                     v-model="invoiceFolioInputs[pair.preInvoice.id]"
                                     size="small"
                                     placeholder="Folio de la factura timbrada"
-                                    :disabled="!canRegisterInvoiceFor(pair.preInvoice)"
                                     @keyup.enter="registerInvoice(pair.preInvoice)"
                                 />
                                 <el-button size="small" type="primary"
-                                    :disabled="!canRegisterInvoiceFor(pair.preInvoice)"
                                     :loading="registeringInvoiceKey === 'pre-' + pair.preInvoice.id"
                                     @click="registerInvoice(pair.preInvoice)">
                                     Registrar
@@ -519,7 +568,7 @@
                             <p v-if="!canRegisterInvoiceFor(pair.preInvoice)"
                                 class="mt-2 flex items-start gap-1.5 rounded border border-amber-300 dark:border-amber-500/60 bg-amber-50 dark:bg-amber-900/20 px-2 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                                 <i class="fa-solid fa-circle-info mt-0.5"></i>
-                                <span>Para registrar folio de factura timbrada es necesario que se acepte la pre-factura.</span>
+                                <span>La pre-factura aún no se ha aceptado; el folio se puede registrar de todos modos.</span>
                             </p>
                         </template>
                     </div>
@@ -551,6 +600,9 @@
                 <div v-if="unassignedMedia.length"
                     class="rounded-lg border border-dashed border-gray-300 dark:border-slate-600 p-2">
                     <span class="text-[11px] font-bold uppercase text-gray-500">Archivos sin folio asignado</span>
+                    <p v-if="canUploadInvoiceFiles && assignableFolios.length" class="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">
+                        Selecciona el folio de cada archivo para colocarlo en su columna.
+                    </p>
                     <ul class="mt-1 space-y-1">
                         <li v-for="file in unassignedMedia" :key="file.id" class="flex items-center justify-between gap-2">
                             <a :href="file.original_url" target="_blank"
@@ -558,6 +610,12 @@
                                 {{ file.file_name }}
                             </a>
                             <div class="flex items-center gap-2 shrink-0">
+                                <el-select v-if="canUploadInvoiceFiles && assignableFolios.length" size="small"
+                                    style="width: 180px" model-value="" placeholder="Asignar a folio..."
+                                    @change="assignInvoiceFile(file, $event)">
+                                    <el-option v-for="option in assignableFolios" :key="option.value"
+                                        :label="option.label" :value="option.value" />
+                                </el-select>
                                 <a :href="route('sales.invoice-files.download-file', [sale.id, file.id])"
                                     class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400" title="Descargar">
                                     <i class="fa-solid fa-download text-xs"></i>
@@ -578,40 +636,22 @@
                         Escribe el folio y presiona 'Enter'. Cada folio genera su propia tarjeta para subir archivos y registrar su factura timbrada.
                     </p>
 
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                            <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Folios Pre-factura (Externa)</label>
-                            <el-select
-                                v-model="folios.pre_invoice"
-                                multiple
-                                filterable
-                                allow-create
-                                default-first-option
-                                :reserve-keyword="false"
-                                placeholder="Escribe y presiona Enter..."
-                                class="!w-full"
-                                no-data-text="Escribe un folio y presiona Enter"
-                            >
-                            </el-select>
-                            <span v-if="form.errors.pre_invoice_folio" class="text-red-500 text-xs mt-1">{{ form.errors.pre_invoice_folio }}</span>
-                        </div>
-
-                        <div>
-                            <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Folios Factura Timbrada (facturas sin pre-factura)</label>
-                            <el-select
-                                v-model="folios.stamped_invoice"
-                                multiple
-                                filterable
-                                allow-create
-                                default-first-option
-                                :reserve-keyword="false"
-                                placeholder="Escribe y presiona Enter..."
-                                class="!w-full"
-                                no-data-text="Escribe un folio y presiona Enter"
-                            >
-                            </el-select>
-                            <span v-if="form.errors.stamped_invoice_folio" class="text-red-500 text-xs mt-1">{{ form.errors.stamped_invoice_folio }}</span>
-                        </div>
+                    <div>
+                        <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">Folios Pre-factura (Externa)</label>
+                        <el-select
+                            v-model="folios.pre_invoice"
+                            multiple
+                            filterable
+                            allow-create
+                            default-first-option
+                            :reserve-keyword="false"
+                            placeholder="Escribe y presiona Enter..."
+                            class="!w-full"
+                            no-data-text="Escribe un folio y presiona Enter"
+                        >
+                        </el-select>
+                        <span v-if="form.errors.pre_invoice_folio" class="text-red-500 text-xs mt-1">{{ form.errors.pre_invoice_folio }}</span>
+                        <span v-if="form.errors.stamped_invoice_folio" class="block text-red-500 text-xs mt-1">{{ form.errors.stamped_invoice_folio }}</span>
                     </div>
 
                     <p v-if="!canUploadInvoiceFiles" class="text-[11px] text-gray-500 dark:text-gray-400 mt-3">
@@ -621,6 +661,36 @@
                         La carga de múltiples archivos por folio está deshabilitada en Configuraciones.
                     </p>
                 </form>
+
+                <!-- Factura timbrada sin pre-factura previa -->
+                <div v-if="canUploadInvoiceFiles" class="space-y-2">
+                    <el-button class="!w-full" type="warning" plain @click="toggleUnrelatedInvoiceForm">
+                        <i class="fa-solid fa-plus mr-1"></i>
+                        Registrar folio de factura timbrada sin pre-factura previa
+                    </el-button>
+
+                    <div v-if="showUnrelatedInvoiceForm" ref="unrelatedInvoiceForm"
+                        class="bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700 rounded-lg p-3 space-y-2">
+                        <p class="text-[11px] leading-snug text-amber-800 dark:text-amber-200">
+                            <i class="fa-solid fa-triangle-exclamation mr-1"></i>
+                            Aquí solo se registran facturas timbradas <strong>que no llevan pre-factura previa</strong>.
+                            Si la factura pertenece a una pre-factura, registra su folio en el recuadro derecho de esa pre-factura (arriba).
+                        </p>
+                        <div class="flex gap-2">
+                            <el-input
+                                v-model="unrelatedInvoiceFolio"
+                                size="small"
+                                placeholder="Folio de la factura timbrada"
+                                @keyup.enter="registerUnrelatedInvoice"
+                            />
+                            <el-button size="small" type="warning"
+                                :loading="registeringInvoiceKey === 'unrelated'"
+                                @click="registerUnrelatedInvoice">
+                                Registrar
+                            </el-button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <!-- ================= PESTAÑA: INFORMACIÓN DE LA VENTA ================= -->
@@ -888,8 +958,22 @@ export default {
             return this.sale?.media || [];
         },
         // Archivos que quedaron sin folio (cargas anteriores o sin folio registrado).
+        // Solo se consideran archivos de facturación: los de OCE u otros no son folios.
         unassignedMedia() {
-            return this.mediaFiles.filter(file => !file.custom_properties?.folio);
+            const invoiceCollections = ['pre_invoice_pdf', 'pre_invoice_xml', 'invoice_pdf', 'invoice_xml'];
+
+            return this.mediaFiles.filter(
+                (file) => invoiceCollections.includes(file.collection_name) && !file.custom_properties?.folio
+            );
+        },
+        // Folios disponibles para asignar o mover los archivos ya cargados.
+        assignableFolios() {
+            return [...this.invoiceDocuments]
+                .sort((a, b) => (a.type === b.type ? a.id - b.id : a.type.localeCompare(b.type)))
+                .map((document) => ({
+                    value: `${document.type}:${document.folio}`,
+                    label: `${document.type === 'pre_invoice' ? 'Pre-factura' : 'Factura'} ${document.folio}`,
+                }));
         },
         canUploadInvoiceFiles() {
             return this.$page.props.auth.user?.permissions?.includes('Crear facturas') ?? false;
@@ -940,6 +1024,8 @@ export default {
             // Folio de factura que se captura para cada pre-factura
             invoiceFolioInputs: {},
             unrelatedInvoiceFolio: '',
+            // Muestra el recuadro ámbar para registrar una factura sin pre-factura.
+            showUnrelatedInvoiceForm: false,
             registeringInvoiceKey: null,
             // Estado de captura de cada solicitud de cancelación (archivos, evidencia y notas).
             cancellationForms: {},
@@ -947,6 +1033,10 @@ export default {
             expandedCancellations: {},
             // Alterna entre la factura vigente y la cancelada de cada par.
             cancelledToggle: {},
+            // Folio cuya edición (nombre y reasignación de archivos) está activa.
+            editingDocumentId: null,
+            documentFolioInputs: {},
+            renamingDocumentId: null,
         };
     },
     watch: {
@@ -983,10 +1073,25 @@ export default {
                 this.parentToggles = {};
                 this.invoiceFolioInputs = {};
                 this.unrelatedInvoiceFolio = '';
+                this.showUnrelatedInvoiceForm = false;
+                this.editingDocumentId = null;
+                this.documentFolioInputs = {};
             }
         }
     },
     methods: {
+    toggleUnrelatedInvoiceForm() {
+        this.showUnrelatedInvoiceForm = !this.showUnrelatedInvoiceForm;
+
+        if (this.showUnrelatedInvoiceForm) {
+            this.$nextTick(() => {
+                this.$refs.unrelatedInvoiceForm?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'end',
+                });
+            });
+        }
+    },
         // --- MÉTODOS DE HERENCIA RAZÓN SOCIAL/RFC ---
         applyFoliosFromSale(sale) {
             this.folios.pre_invoice = sale?.pre_invoice_folio
@@ -1208,6 +1313,94 @@ export default {
                 && (file.custom_properties?.folio || null) === document.folio
             );
         },
+        // Valor del selector de folio de un archivo ya cargado.
+        fileFolioSelection(file) {
+            const folio = file?.custom_properties?.folio;
+
+            if (!folio) return '';
+
+            const type = file.custom_properties?.document_type
+                || (file.collection_name?.startsWith('pre_invoice_') ? 'pre_invoice' : 'invoice');
+
+            return `${type}:${folio}`;
+        },
+        // Muestra u oculta la edición de un folio (nombre y reasignación de archivos).
+        toggleDocumentEdit(document) {
+            if (!document) return;
+
+            if (this.editingDocumentId === document.id) {
+                this.editingDocumentId = null;
+                return;
+            }
+
+            this.editingDocumentId = document.id;
+            this.documentFolioInputs = { ...this.documentFolioInputs, [document.id]: document.folio };
+        },
+        isEditingDocument(document) {
+            return !!document && this.editingDocumentId === document.id;
+        },
+        // Cambia el nombre del folio sin eliminarlo; sus archivos lo acompañan.
+        renameInvoiceDocument(document) {
+            if (!this.canUploadInvoiceFiles || !document) return;
+
+            const folio = (this.documentFolioInputs[document.id] || '').trim();
+
+            if (!folio) {
+                ElMessage.warning('Escribe el folio.');
+                return;
+            }
+
+            if (folio === document.folio) {
+                this.editingDocumentId = null;
+                return;
+            }
+
+            this.renamingDocumentId = document.id;
+
+            router.put(route('billing.invoice-documents.update', { sale: this.sale.id, document: document.id }), {
+                folio,
+            }, {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: async (page) => {
+                    this.editingDocumentId = null;
+                    this.documentFolioInputs = {};
+
+                    const updated = await this.syncSaleFromPage(page);
+                    this.applyFoliosFromSale(updated);
+                    this.$emit('saved');
+                    ElMessage.success('Folio actualizado.');
+                },
+                onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo actualizar el folio.'),
+                onFinish: () => {
+                    this.renamingDocumentId = null;
+                },
+            });
+        },
+        // Reasigna un archivo ya cargado a otro folio (corrección de cargas antiguas).
+        assignInvoiceFile(file, selection) {
+            if (!this.canUploadInvoiceFiles || !selection) return;
+
+            const separator = selection.indexOf(':');
+            const invoiceKind = selection.slice(0, separator);
+            const folio = selection.slice(separator + 1);
+
+            if (!invoiceKind || !folio) return;
+
+            router.post(route('billing.invoice-media.assign', { sale: this.sale.id, media: file.id }), {
+                folio,
+                invoice_kind: invoiceKind,
+            }, {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: async (page) => {
+                    await this.syncSaleFromPage(page);
+                    this.$emit('saved');
+                    ElMessage.success('Archivo asignado al folio.');
+                },
+                onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo asignar el archivo.'),
+            });
+        },
         evidenceForDocument(document) {
             return this.mediaFiles.filter((file) =>
                 file.collection_name === 'pre_invoice_review_evidence'
@@ -1249,8 +1442,8 @@ export default {
 
             return 'border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900';
         },
-        // Solo se registra el folio de la factura cuando la pre-factura ya fue
-        // aceptada o se solicitó su timbrado.
+        // La pre-factura aceptada habilita el flujo normal; si aún no se acepta se
+        // muestra el aviso, pero el folio se puede registrar igualmente.
         canRegisterInvoiceFor(preInvoice) {
             return ['Aceptada', 'Timbrado solicitado'].includes(preInvoice?.status);
         },
@@ -1258,8 +1451,7 @@ export default {
             if (!this.canUploadInvoiceFiles) return;
 
             if (!this.canRegisterInvoiceFor(preInvoice)) {
-                ElMessage.warning('Para registrar folio de factura timbrada es necesario que se acepte la pre-factura.');
-                return;
+                ElMessage.warning('La pre-factura aún no está aceptada. El folio se registrará de todos modos.');
             }
 
             const folio = (this.invoiceFolioInputs[preInvoice.id] || '').trim();
@@ -1301,6 +1493,7 @@ export default {
 
                     if (loadingKey === 'unrelated') {
                         this.unrelatedInvoiceFolio = '';
+                        this.showUnrelatedInvoiceForm = false;
                     } else {
                         this.invoiceFolioInputs = {};
                     }

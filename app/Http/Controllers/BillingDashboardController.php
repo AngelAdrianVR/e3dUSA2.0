@@ -7,6 +7,7 @@ use App\Models\Sale;
 use App\Models\SaleInvoiceDocument;
 use App\Notifications\SaleBillingUpdateNotification;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Illuminate\Database\Eloquent\Builder;
@@ -70,20 +71,28 @@ class BillingDashboardController extends Controller
 
         // 2. Query Principal para la tabla (también filtrada por mes/año).
         // Solo se muestran órdenes autorizadas (o que ya avanzaron); nunca las "Pendiente".
+        $search = trim((string) $request->input('search'));
+        $folioSaleId = $this->folioSearchSaleId($search);
+
         $query = Sale::where('id', '>=', $minSaleId)
-            ->whereYear('created_at', $year)
-            ->whereMonth('created_at', $month)
             ->where('status', '!=', 'Pendiente')
             ->with($modalRelations);
+
+        // La búsqueda por folio (OV-#### / OM-####) ignora el mes seleccionado:
+        // el folio identifica la orden aunque pertenezca a otro mes.
+        if ($folioSaleId === null) {
+            $query->whereYear('created_at', $year)->whereMonth('created_at', $month);
+        }
 
         // Filtro: Estado de Facturación
         if ($request->filled('billing_status')) {
             $query->where('billing_status', $request->billing_status);
         }
 
-        // Filtro: Búsqueda (ID, RFC, Nombre de Sucursal, Razon Social)
-        if ($request->filled('search')) {
-            $search = $request->search;
+        // Filtro: Búsqueda (Folio de OV, RFC, Nombre de Sucursal, Razon Social)
+        if ($folioSaleId !== null) {
+            $query->where('id', $folioSaleId);
+        } elseif ($search !== '') {
             $query->where(function ($q) use ($search) {
                 // Buscar por ID de OV
                 $q->where('id', 'like', "%{$search}%")
@@ -251,6 +260,20 @@ class BillingDashboardController extends Controller
     }
 
     /**
+     * Devuelve el id de la orden cuando la búsqueda es un folio (OV-5753,
+     * OM-5753 o solo el número). En ese caso la búsqueda no se limita al mes
+     * seleccionado porque el folio identifica la orden en cualquier mes.
+     */
+    private function folioSearchSaleId(string $search): ?int
+    {
+        if (! preg_match('/^(?:OV|OM)?[\s\-]*(\d{1,10})$/i', $search, $matches)) {
+            return null;
+        }
+
+        return (int) $matches[1];
+    }
+
+    /**
      * Une los folios enviados con los ya registrados (sin duplicados).
      */
     private function mergeFolios(?string $submitted, array $existing): ?string
@@ -299,17 +322,9 @@ class BillingDashboardController extends Controller
                 ]);
             }
 
-            // Solo se puede timbrar una pre-factura aceptada o con timbrado solicitado.
-            $stampableStatuses = [
-                SaleInvoiceDocument::STATUS_ACCEPTED,
-                SaleInvoiceDocument::STATUS_STAMPING_REQUESTED,
-            ];
-
-            if (!in_array($preInvoice->status, $stampableStatuses, true)) {
-                return back()->withErrors([
-                    'folio' => 'Para registrar folio de factura timbrada es necesario que se acepte la pre-factura.',
-                ]);
-            }
+            // El folio se puede registrar aunque la pre-factura aún no esté
+            // aceptada: el estado se muestra como aviso en el modal, pero no
+            // bloquea el registro (útil para órdenes antiguas).
         }
 
         $existing = $sale->invoiceDocuments()
@@ -347,6 +362,81 @@ class BillingDashboardController extends Controller
         $sale->addInvoiceDocument($folio, $preInvoice, $preInvoice === null);
 
         return back()->with('success', 'Folio de factura timbrada registrado correctamente.');
+    }
+
+    /**
+     * Cambia el nombre de un folio sin eliminarlo. Los archivos, la evidencia y
+     * las referencias de cancelación que usaban el folio anterior se actualizan.
+     */
+    public function updateInvoiceDocument(Request $request, Sale $sale, SaleInvoiceDocument $document)
+    {
+        abort_unless(
+            $request->user()->hasPermissionTo('Crear facturas'),
+            403,
+            'Solo el personal encargado de facturas puede editar folios.'
+        );
+
+        abort_unless((int) $document->sale_id === (int) $sale->id, 404);
+
+        $validated = $request->validate([
+            'folio' => ['required', 'string', 'max:255'],
+        ], [
+            'folio.required' => 'Escribe el folio.',
+        ]);
+
+        $oldFolio = $document->folio;
+        $newFolio = trim($validated['folio']);
+
+        if ($newFolio === $oldFolio) {
+            return back()->with('success', 'El folio no cambió.');
+        }
+
+        $duplicated = $sale->invoiceDocuments()
+            ->where('type', $document->type)
+            ->where('folio', $newFolio)
+            ->where('id', '!=', $document->id)
+            ->exists();
+
+        if ($duplicated) {
+            return back()->withErrors([
+                'folio' => 'Ya existe un folio con ese nombre en esta orden.',
+            ]);
+        }
+
+        DB::transaction(function () use ($sale, $document, $oldFolio, $newFolio) {
+            $document->update(['folio' => $newFolio]);
+
+            // Los archivos y la evidencia del folio lo acompañan al nuevo nombre.
+            $collections = $document->type === SaleInvoiceDocument::TYPE_PRE_INVOICE
+                ? ['pre_invoice_pdf', 'pre_invoice_xml', 'pre_invoice_review_evidence']
+                : ['invoice_pdf', 'invoice_xml'];
+
+            $sale->media()
+                ->whereIn('collection_name', $collections)
+                ->get()
+                ->filter(fn ($file) => ($file->custom_properties['folio'] ?? null) === $oldFolio)
+                ->each(fn ($file) => $file->update([
+                    'custom_properties' => array_merge($file->custom_properties ?? [], [
+                        'folio' => $newFolio,
+                        'document_type' => $document->type,
+                    ]),
+                ]));
+
+            // Referencias del folio en solicitudes de cancelación.
+            $sale->cancellationRequests()
+                ->where('folio', $oldFolio)
+                ->update(['folio' => $newFolio]);
+
+            $sale->cancellationRequests()
+                ->where('replacement_folio', $oldFolio)
+                ->update(['replacement_folio' => $newFolio]);
+
+            $sale->refreshInvoiceFolios($document->type);
+        });
+
+        Log::info("Folio {$oldFolio} renombrado a {$newFolio} en la órden #{$sale->id} por el usuario " . $request->user()->id);
+
+        return back()->with('success', "Folio {$oldFolio} actualizado a {$newFolio}.");
     }
 
     /**
@@ -392,6 +482,54 @@ class BillingDashboardController extends Controller
     }
 
     /**
+     * Asigna un archivo ya cargado (PDF/XML) al folio indicado. Sirve para
+     * corregir la asignación de las cargas antiguas que quedaron sin folio.
+     */
+    public function assignInvoiceMedia(Request $request, Sale $sale, int $media)
+    {
+        abort_unless(
+            $request->user()->hasPermissionTo('Crear facturas'),
+            403,
+            'Solo el personal encargado de facturas puede asignar archivos a un folio.'
+        );
+
+        $validated = $request->validate([
+            'folio' => ['required', 'string', 'max:255'],
+            'invoice_kind' => ['required', 'in:pre_invoice,invoice'],
+        ]);
+
+        $document = $sale->invoiceDocuments()
+            ->where('type', $validated['invoice_kind'])
+            ->where('folio', $validated['folio'])
+            ->first();
+
+        if (! $document) {
+            return back()->withErrors([
+                'folio' => 'El folio indicado no pertenece a esta orden.',
+            ]);
+        }
+
+        $invoiceMedia = $sale->media()
+            ->whereKey($media)
+            ->whereIn('collection_name', ['invoice_pdf', 'invoice_xml', 'pre_invoice_pdf', 'pre_invoice_xml'])
+            ->firstOrFail();
+
+        $kind = str_ends_with($invoiceMedia->collection_name, '_xml') ? 'xml' : 'pdf';
+
+        $invoiceMedia->update([
+            'collection_name' => $document->type . '_' . $kind,
+            'custom_properties' => array_merge($invoiceMedia->custom_properties ?? [], [
+                'folio' => $document->folio,
+                'document_type' => $document->type,
+            ]),
+        ]);
+
+        Log::info("Archivo de factura #{$invoiceMedia->id} asignado al folio {$document->folio} de la órden #{$sale->id} por el usuario " . $request->user()->id);
+
+        return back()->with('success', 'Archivo asignado al folio correctamente.');
+    }
+
+    /**
      * Devuelve los datos de una orden para refrescar el modal de facturación sin
      * depender de que la orden siga apareciendo en las tablas del dashboard.
      */
@@ -402,6 +540,11 @@ class BillingDashboardController extends Controller
             403,
             'Solo el personal de facturación puede consultar estos datos.'
         );
+
+        // Las órdenes antiguas guardaron los folios como texto: al abrir el
+        // detalle se generan sus documentos para mostrar las tarjetas de cada
+        // folio. Los archivos antiguos se asignan manualmente desde el modal.
+        $sale->materializeLegacyInvoiceDocuments();
 
         $sale->load([
             'contact', 'user', 'branch.parent', 'branch.media', 'media', 'invoiceDocuments',

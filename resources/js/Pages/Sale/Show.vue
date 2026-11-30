@@ -1278,13 +1278,6 @@
 
                 <div>
                     <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">
-                        Sustituida por <span class="text-red-500">*</span>
-                    </label>
-                    <el-input v-model="cancellationForm.replacement_folio" maxlength="255" placeholder="Folio de la factura que sustituye a la cancelada..." />
-                </div>
-
-                <div>
-                    <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">
                         Se cancelará por <span class="text-red-500">*</span>
                     </label>
                     <el-select v-model="cancellationForm.reason_code" placeholder="Selecciona el motivo" class="!w-full">
@@ -1447,7 +1440,6 @@ export default {
             cancellationDocumentFolio: '',
             cancellationForm: {
                 cte: '',
-                replacement_folio: '',
                 reason_code: '',
                 notes: '',
             },
@@ -2114,7 +2106,6 @@ export default {
             this.cancellationDocumentFolio = document.folio;
             this.cancellationForm = {
                 cte: '',
-                replacement_folio: '',
                 reason_code: '',
                 notes: '',
             };
@@ -2138,10 +2129,6 @@ export default {
                 ElMessage.warning('Escribe el CTE.');
                 return;
             }
-            if (!this.cancellationForm.replacement_folio.trim()) {
-                ElMessage.warning('Indica el folio de la factura que sustituye a la cancelada.');
-                return;
-            }
             if (!this.cancellationForm.reason_code) {
                 ElMessage.warning('Selecciona el motivo de la cancelación.');
                 return;
@@ -2154,7 +2141,6 @@ export default {
             const formData = new FormData();
             formData.append('document_id', this.cancellationDocumentId);
             formData.append('cte', this.cancellationForm.cte.trim().toUpperCase());
-            formData.append('replacement_folio', this.cancellationForm.replacement_folio.trim().toUpperCase());
             formData.append('reason_code', this.cancellationForm.reason_code);
             if (this.cancellationForm.notes.trim()) {
                 formData.append('notes', this.cancellationForm.notes.trim().toUpperCase());

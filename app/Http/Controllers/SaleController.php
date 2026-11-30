@@ -390,6 +390,13 @@ class SaleController extends Controller
         $isMuestraType = $type === 'muestra';
         $isSaleType = $isVentaType || $isMuestraType;
 
+        if (
+            $request->hasFile('oce_media')
+            && in_array($request->input('oce_status'), ['EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'], true)
+        ) {
+            $request->merge(['oce_status' => 'OC CARGADO']);
+        }
+
         $rules = [
             'type' => ['required', Rule::in(['venta', 'stock', 'muestra'])],
             'oce_name' => 'nullable|string|max:255|unique:sales,oce_name',
@@ -430,10 +437,18 @@ class SaleController extends Controller
                 $rules['sample_tracking_id'] = ['nullable', 'exists:sample_trackings,id'];
             }
 
-            // El estatus de OCE es obligatorio en las ventas (las muestras no manejan OCE).
-            $rules['oce_status'] = $isVentaType
-                ? ['required', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])]
-                : ['nullable', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])];
+            // El estatus de OCE solo aplica cuando aún no se tiene el archivo de la OC:
+            // al subirlo, el estatus deja de mostrarse y no es obligatorio.
+            $hasOceFile = $request->hasFile('oce_media');
+
+            $oceStatuses = ['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'];
+            if ($hasOceFile) {
+                $oceStatuses[] = 'OC CARGADO';
+            }
+
+            $rules['oce_status'] = $isVentaType && ! $hasOceFile
+                ? ['required', Rule::in($oceStatuses)]
+                : ['nullable', Rule::in($oceStatuses)];
 
             $rules['shipments'] = ['required', 'array', 'min:1'];
             $rules['shipments.*.promise_date'] = ['nullable', 'date'];
@@ -496,7 +511,7 @@ class SaleController extends Controller
                 // En 'muestra' no aplican precios bajos ni costo de herramental.
                 'has_low_price' => $isMuestraType ? false : ($validated['has_low_price'] ?? false),
                 'oce_name' => $validated['oce_name'] ?? null,
-                'oce_status' => $isMuestraType ? null : ($validated['oce_status'] ?? null),
+                'oce_status' => $isMuestraType ? null : (($validated['oce_status'] ?? null) ?: null),
                 'notes' => $validated['notes'] ?? null,
                 'invoice_footer' => $validated['invoice_footer'] ?? null,
                 'invoice_observations' => $validated['invoice_observations'] ?? null,
@@ -850,6 +865,14 @@ class SaleController extends Controller
         $isMuestraType = $sale->type === 'muestra';
         $isSaleType = $isVentaType || $isMuestraType;
 
+        $hasOceFile = $request->hasFile('oce_media') || $sale->getMedia('oce_media')->isNotEmpty();
+        if (
+            $hasOceFile
+            && in_array($request->input('oce_status'), ['EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'], true)
+        ) {
+            $request->merge(['oce_status' => 'OC CARGADO']);
+        }
+
         $rules = [
             'oce_name' => 'nullable|string|max:255|unique:sales,oce_name,' . $sale->id,
             'oce_status' => ['nullable', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])],
@@ -885,10 +908,15 @@ class SaleController extends Controller
             // En 'venta' el precio es obligatorio; en 'muestra' es opcional (la empresa puede absorber el costo).
             $rules['products.*.price'] = $isVentaType ? ['required', 'numeric', 'min:0'] : ['nullable', 'numeric', 'min:0'];
 
-            // El estatus de OCE es obligatorio en las ventas (las muestras no manejan OCE).
-            $rules['oce_status'] = $isVentaType
-                ? ['required', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])]
-                : ['nullable', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])];
+            // El estatus de OCE solo aplica cuando la orden aún no tiene archivo de OC.
+            $oceStatuses = ['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'];
+            if ($hasOceFile) {
+                $oceStatuses[] = 'OC CARGADO';
+            }
+
+            $rules['oce_status'] = $isVentaType && ! $hasOceFile
+                ? ['required', Rule::in($oceStatuses)]
+                : ['nullable', Rule::in($oceStatuses)];
 
             // Reglas para envíos
             $rules['shipments'] = ['required', 'array', 'min:1'];
@@ -941,7 +969,7 @@ class SaleController extends Controller
             // --- 4. ACTUALIZAR LA ORDEN ---
             $updateData = [
                 'oce_name' => $validated['oce_name'] ?? null,
-                'oce_status' => $validated['oce_status'] ?? null,
+                'oce_status' => ($validated['oce_status'] ?? null) ?: null,
                 'notes' => $validated['notes'] ?? null,
                 'invoice_footer' => $validated['invoice_footer'] ?? null,
                 'invoice_observations' => $validated['invoice_observations'] ?? null,
@@ -1122,8 +1150,18 @@ class SaleController extends Controller
                 ->toMediaCollection('oce_media');
         });
 
+        $saleUpdates = [];
+
         if ($request->filled('oce_name')) {
-            $sale->update(['oce_name' => $request->oce_name]);
+            $saleUpdates['oce_name'] = $request->oce_name;
+        }
+
+        if (in_array($sale->oce_status, ['EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'], true)) {
+            $saleUpdates['oce_status'] = 'OC CARGADO';
+        }
+
+        if ($saleUpdates) {
+            $sale->update($saleUpdates);
         }
 
         Log::info("Archivos de OCE adjuntados a la órden #{$sale->id} por el usuario " . auth()->id());
@@ -1480,14 +1518,15 @@ class SaleController extends Controller
         $validated = $request->validate([
             'document_id' => ['required', 'integer'],
             'cte' => ['required', 'string', 'max:255'],
-            'replacement_folio' => ['required', 'string', 'max:255'],
+            // El folio de la factura sustituta se captura después en el modal de
+            // facturación, al completar la cancelación.
+            'replacement_folio' => ['nullable', 'string', 'max:255'],
             'reason_code' => ['required', Rule::in(array_keys(InvoiceCancellationRequest::REASONS))],
             'notes' => ['nullable', 'string', 'max:2000'],
             'evidence' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
         ], [
             'document_id.required' => 'Selecciona la factura que deseas cancelar.',
             'cte.required' => 'Escribe el CTE.',
-            'replacement_folio.required' => 'Indica el folio de la factura que sustituye a la cancelada.',
             'reason_code.required' => 'Selecciona el motivo de la cancelación.',
             'reason_code.in' => 'El motivo de la cancelación no es válido.',
             'evidence.required' => 'Adjunta la evidencia fotográfica de la solicitud del cliente.',
@@ -1522,7 +1561,7 @@ class SaleController extends Controller
             'sale_invoice_document_id' => $document->id,
             'folio' => $document->folio,
             'cte' => $validated['cte'],
-            'replacement_folio' => $validated['replacement_folio'],
+            'replacement_folio' => $validated['replacement_folio'] ?? null,
             'reason_code' => $validated['reason_code'],
             'notes' => $validated['notes'] ?? null,
             'status' => InvoiceCancellationRequest::STATUS_PENDING,
@@ -1537,7 +1576,7 @@ class SaleController extends Controller
 
         $saleFolio = ($sale->type === 'muestra' ? 'OM-' : 'OV-') . $sale->id;
         $message = "Se solicitó la CANCELACIÓN de la factura {$document->folio} de la {$saleFolio}. "
-            . "Motivo: {$cancellation->reason_label}. Sustituida por: {$validated['replacement_folio']}.";
+            . "Motivo: {$cancellation->reason_label}.";
 
         User::permission('Crear facturas')
             ->get()
