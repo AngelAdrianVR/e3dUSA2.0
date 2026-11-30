@@ -1,7 +1,7 @@
 <x-mail::message>
 # Alerta de Nivel de Stock
 
-**Se acaba de crear/actualizar una orden de venta (Órden #{{ $sale->id }}) y los siguientes productos llegaron al limite permitido, favor de avisar a compras para reponer y tener un stock sano.**
+**Se acaba de crear/actualizar una orden de venta (Orden #{{ $sale->id }}) y los siguientes productos llegaron al limite permitido, favor de avisar a compras para reponer y tener un stock sano.**
 
 Aquí está el resumen de los productos afectados:
 

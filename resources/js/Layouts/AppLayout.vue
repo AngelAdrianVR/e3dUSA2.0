@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, nextTick, computed, watch } from 'vue';
+import { ref, onMounted, onUnmounted, nextTick, computed, watch } from 'vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import ApplicationMark from '@/Components/ApplicationMark.vue';
 import Banner from '@/Components/Banner.vue';
@@ -16,6 +16,7 @@ import AttendanceTracker from "@/Components/MyComponents/AttendanceTracker.vue";
 import axios from 'axios';
 import { useNavigation } from '@/Composables/useNavigation.js';
 import MobileNavLink from '@/Components/MyComponents/MobileNavLink.vue';
+import AiLogoButton from "@/Components/MyComponents/AiLogoButton.vue";
 
 defineProps({
     title: String,
@@ -28,7 +29,13 @@ const isDarkMode = ref(localStorage.getItem('darkMode') === 'true');
 const darkModeSwitch = ref(localStorage.getItem('darkMode') === 'true');
 const isFocused = ref(false);
 const searchInput = ref(null);
-const unseenMessages = ref(null);
+
+// Controla el fade de entrada al cargar cada vista.
+const isViewEntering = ref(true);
+let removeViewFinishListener = null;
+
+// El asistente simulado se controla desde Configuraciones (global).
+const aiAssistantEnabled = computed(() => page.props.settings?.ai_assistant_enabled ?? true);
 
 // Usamos el nuevo composable para obtener los menús
 const { menus } = useNavigation(route);
@@ -226,21 +233,37 @@ const logout = () => {
     router.post(route('logout'));
 };
 
-const getUnseenMessages = async () => {
-    try {
-        const response = await axios.post(route("users.get-unseen-messages"));
+/*
+ * Acciones del menú móvil que abren modales globales (montados en el SideNav):
+ * cotizador de alfombras y reporte de errores/sugerencias.
+ */
+const handleMobileMenuAction = (action) => {
+    showingNavigationDropdown.value = false;
 
-        if (response.status === 200) {
-            unseenMessages.value = response.data.count;
-        }
-    } catch (error) {
-        console.log(error);
+    if (action === 'carpet-calculator') {
+        window.dispatchEvent(new CustomEvent('open-carpet-calculator'));
+    } else if (action === 'report') {
+        window.dispatchEvent(new CustomEvent('open-report-modal'));
     }
 };
 
+// Abre el asistente IA montado en el SideNav desde la barra superior móvil.
+const openAiChatFromLayout = () => {
+    window.dispatchEvent(new CustomEvent('open-ai-chat'));
+};
+
 onMounted(() => {
-    getUnseenMessages();
     document.documentElement.classList.toggle('dark', isDarkMode.value);
+
+    // Reinicia el fade del contenido después de cada navegación de Inertia.
+    removeViewFinishListener = router.on('finish', () => {
+        isViewEntering.value = false;
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                isViewEntering.value = true;
+            });
+        });
+    });
 
     // Verificar si hay actualización pendiente al cargar
     if (popupRelease.value) {
@@ -248,6 +271,12 @@ onMounted(() => {
         setTimeout(() => {
             showUpdateModal.value = true;
         }, 1000);
+    }
+});
+
+onUnmounted(() => {
+    if (removeViewFinishListener) {
+        removeViewFinishListener();
     }
 });
 
@@ -385,7 +414,14 @@ onMounted(() => {
                     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-between">
                         <!-- logotipo -->
                         <div class="flex items-center justify-center">
-                            <img src="/images/logo.png" alt="Logo" class="h-8 w-auto">
+                            <img src="/images/logo.png" alt="Logo" class="hidden h-8 w-auto md:block">
+                            <!-- Acceso al asistente IA en móvil -->
+                            <AiLogoButton
+                                size="sm"
+                                :enabled="aiAssistantEnabled"
+                                class="md:hidden"
+                                @click="openAiChatFromLayout"
+                            />
                         </div>
                         
                         <div class="flex justify-end h-14">
@@ -413,23 +449,6 @@ onMounted(() => {
                                         </Link>
                                     </el-tooltip>
                                 </div>
-
-                                <!-- chat -->
-                                <!--
-                                <div class="rounded-lg hover:bg-gray-100 dark:hover:bg-slate-700 relative">
-                                    <el-tooltip v-if="$page.props.auth.user?.permissions?.includes('Chatear')"
-                                        content="Chat" placement="bottom">
-                                        <a :href="route('chatify')" target="_blank"
-                                            class="size-14 flex justify-center items-center p-3">
-                                            <img src="/images/chat_3d.webp" alt="" class="w-full">
-                                        </a>
-                                    </el-tooltip>
-                                    <div v-if="unseenMessages > 0"
-                                        class="absolute bottom-2 right-2 bg-secondary text-white w-4 h-4 flex items-center justify-center text-[10px] rounded-full">
-                                        {{ unseenMessages }}
-                                    </div>
-                                </div>
-                                -->
 
                                 <!-- ============================= -->
                                 <!-- NUEVO: Notificaciones TAREAS  -->
@@ -558,21 +577,6 @@ onMounted(() => {
                                     </el-tooltip>
                                 </div>
 
-                                <!-- chat -->
-                                <div class="rounded-lg hover:bg-gray-100 dark:hover:bg-slate-700 relative">
-                                    <el-tooltip v-if="$page.props.auth.user?.permissions?.includes('Chatear')"
-                                        content="Chat" placement="bottom">
-                                        <a :href="route('chatify')" target="_blank"
-                                            class="size-14 flex justify-center items-center p-3">
-                                            <img src="/images/chat_3d.webp" alt="" class="w-full">
-                                        </a>
-                                    </el-tooltip>
-                                    <div v-if="unseenMessages > 0"
-                                        class="absolute bottom-2 right-2 bg-secondary text-white w-4 h-4 flex items-center justify-center text-[10px] rounded-full">
-                                        {{ unseenMessages }}
-                                    </div>
-                                </div>
-
                                 <!-- ============================= -->
                                 <!-- NUEVO: Notificaciones TAREAS  -->
                                 <!-- ============================= -->
@@ -601,6 +605,7 @@ onMounted(() => {
 
                     <!-- Page Content -->
                     <div
+                        :class="{ 'view-enter': isViewEntering }"
                         class="overflow-auto h-[calc(100vh-4rem)] rounded-3xl lg:rounded-l-3xl z-10 bg-[#f2f2f2] dark:bg-zinc-700 p-3 md:p-5 selection:bg-indigo-300 selection:text-white">
                         <slot />
                     </div>
@@ -649,17 +654,25 @@ onMounted(() => {
                                         tarea en proceso
                                     </span>
                                     <template v-if="menu.dropdown" #content>
-                                        <Link v-for="option in menu.options.filter(opt => opt.show)" 
-                                            :key="option.label" 
-                                            :href="option.route ? route(option.route) : '#'"
-                                            @click="showingNavigationDropdown = false"
-                                            class="block w-full py-2 px-3 text-sm rounded-md transition-colors"
-                                            :class="option.active 
-                                                ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-zinc-800/50 font-semibold' 
-                                                : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-zinc-800'"
-                                        >
-                                            {{ option.label }}
-                                        </Link>
+                                        <template v-for="option in menu.options.filter(opt => opt.show)" :key="option.label">
+                                            <Link v-if="option.route"
+                                                :href="route(option.route)"
+                                                @click="showingNavigationDropdown = false"
+                                                class="block w-full py-2 px-3 text-sm rounded-md transition-colors"
+                                                :class="option.active
+                                                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-zinc-800/50 font-semibold'
+                                                    : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-zinc-800'"
+                                            >
+                                                {{ option.label }}
+                                            </Link>
+                                            <button v-else-if="option.action"
+                                                type="button"
+                                                @click="handleMobileMenuAction(option.action)"
+                                                class="block w-full py-2 px-3 text-sm rounded-md transition-colors text-left text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-zinc-800"
+                                            >
+                                                {{ option.label }}
+                                            </button>
+                                        </template>
                                     </template>
                                 </MobileNavLink>
                             </div>
@@ -732,5 +745,19 @@ onMounted(() => {
 }
 .animate-fade-in-up {
     animation: fadeInUp 0.4s ease-out forwards;
+}
+
+/* Fade sutil al cargar cada vista (solo opacidad para no romper position: fixed) */
+@keyframes viewFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+.view-enter {
+    animation: viewFadeIn 0.28s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+    .view-enter {
+        animation: none;
+    }
 }
 </style>

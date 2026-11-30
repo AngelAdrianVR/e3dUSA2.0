@@ -44,6 +44,8 @@ class QuoteProduct extends Pivot implements HasMedia
      *
      * @var array<string, string>
      */
+    protected $appends = ['low_price_evidence_url'];
+
     protected $casts = [
         'has_low_price' => 'boolean',
         'is_restock' => 'boolean',
@@ -61,6 +63,17 @@ class QuoteProduct extends Pivot implements HasMedia
         // Colección específica para las imágenes de los productos customizados
         $this->addMediaCollection('custom_product_images')
              ->singleFile(); // Si solo quieres permitir 1 imagen por producto cotizado. Quita esto si quieres una galería.
+
+        // Evidencia fotográfica obligatoria cuando el precio queda por debajo del mínimo.
+        $this->addMediaCollection('low_price_evidence')->singleFile();
+    }
+
+    /**
+     * URL de la evidencia fotográfica del precio bajo.
+     */
+    public function getLowPriceEvidenceUrlAttribute(): ?string
+    {
+        return $this->getFirstMediaUrl('low_price_evidence') ?: null;
     }
 
     // --- RELACIONES ---

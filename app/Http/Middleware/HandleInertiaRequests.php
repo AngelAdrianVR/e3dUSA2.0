@@ -10,6 +10,7 @@ use App\Models\ProjectTask;
 use App\Models\Quote;
 use App\Models\Release; // Importante: Importar el modelo Release
 use App\Models\Sale;
+use App\Models\Setting;
 use App\Support\NotificationCategories;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -197,6 +198,29 @@ class HandleInertiaRequests extends Middleware
             }
         }
 
+        // --- Configuraciones globales disponibles para el frontend ---
+        $settings = [
+            Setting::ALLOW_DUPLICATE_CONTACTS => false,
+            Setting::ALLOW_MULTIPLE_INVOICE_FILES => true,
+            Setting::AI_ASSISTANT_ENABLED => true,
+        ];
+
+        if ($user) {
+            $settingValues = Setting::query()->pluck('value', 'key')->all();
+
+            $settings = [
+                Setting::ALLOW_DUPLICATE_CONTACTS => array_key_exists(Setting::ALLOW_DUPLICATE_CONTACTS, $settingValues)
+                    ? (bool) $settingValues[Setting::ALLOW_DUPLICATE_CONTACTS]
+                    : false,
+                Setting::ALLOW_MULTIPLE_INVOICE_FILES => array_key_exists(Setting::ALLOW_MULTIPLE_INVOICE_FILES, $settingValues)
+                    ? (bool) $settingValues[Setting::ALLOW_MULTIPLE_INVOICE_FILES]
+                    : true,
+                Setting::AI_ASSISTANT_ENABLED => array_key_exists(Setting::AI_ASSISTANT_ENABLED, $settingValues)
+                    ? (bool) $settingValues[Setting::AI_ASSISTANT_ENABLED]
+                    : true,
+            ];
+        }
+
         return array_merge(parent::share($request), [
             'auth' => [
                 'user' => $user ? [
@@ -219,6 +243,8 @@ class HandleInertiaRequests extends Middleware
             'attendance_status' => $attendanceStatus,
             'payroll_periods' => $payrollPeriods,
             'is_authorized_device' => $isAuthorizedDevice,
+            // Configuraciones globales disponibles para el frontend.
+            'settings' => $settings,
             'popupRelease' => $popupRelease, // <--- AQUÍ PASAMOS LA VARIABLE AL FRONTEND
             'pending_quote_notifications' => $pendingQuoteNotifications,
             'pending_sale_notifications' => $pendingSaleNotifications,

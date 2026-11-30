@@ -12,6 +12,17 @@ class Setting extends Model
      */
     public const ALLOW_DUPLICATE_CONTACTS = 'allow_duplicate_contacts';
 
+    /**
+     * Permite subir varios archivos PDF/XML a una pre-factura o factura.
+     * Si está desactivado, cada folio admite un PDF y un XML como máximo.
+     */
+    public const ALLOW_MULTIPLE_INVOICE_FILES = 'allow_multiple_invoice_files';
+
+    /**
+     * Muestra el asistente IA simulado al hacer clic en el logo del sidenav.
+     */
+    public const AI_ASSISTANT_ENABLED = 'ai_assistant_enabled';
+
     protected $fillable = ['key', 'value'];
 
     public static function get(string $key, ?string $default = null): ?string

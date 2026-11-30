@@ -798,7 +798,20 @@ class BranchController extends Controller
                 }
                 $contactIdsToKeep[] = $contact->id;
             }
-            $branch->contacts()->whereNotIn('id', $contactIdsToKeep)->delete();
+
+            // Los contactos que se quitan del formulario se desvinculan primero de
+            // las órdenes, autorizaciones, ventas y muestras que los referencian;
+            // esas referencias pasan al contacto principal que se conserva.
+            $replacementContactId = $contactIdsToKeep[0] ?? null;
+            $removableContactIds = [];
+
+            foreach ($branch->contacts()->whereNotIn('id', $contactIdsToKeep)->get() as $removedContact) {
+                if ($removedContact->detachReferences($replacementContactId)) {
+                    $removableContactIds[] = $removedContact->id;
+                }
+            }
+
+            $branch->contacts()->whereIn('id', $removableContactIds)->delete();
 
             // Contactos repetidos: se marca la solicitud pendiente de autorización.
             // Si ya no hay repetidos se limpia cualquier solicitud anterior.
@@ -1069,7 +1082,19 @@ class BranchController extends Controller
             if (!empty($contactIds)) {
                 $contactsToDelete = $branch->contacts()->whereIn('id', $contactIds)->get();
 
+                // Los contactos rechazados pueden estar referenciados por órdenes o
+                // ventas: sus referencias pasan a un contacto vigente del cliente.
+                $replacementContactId = $branch->contacts()
+                    ->whereNotIn('id', $contactIds)
+                    ->orderByDesc('is_primary')
+                    ->orderBy('id')
+                    ->value('id');
+
                 foreach ($contactsToDelete as $contact) {
+                    if (!$contact->detachReferences($replacementContactId)) {
+                        continue;
+                    }
+
                     $contact->details()->delete();
                     $contact->delete();
                 }

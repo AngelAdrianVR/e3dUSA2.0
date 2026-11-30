@@ -30,8 +30,11 @@ class Sale extends Model implements HasMedia, Auditable
         'status',
         'has_low_price', // NUEVO: Bandera de precio bajo
         'oce_name',
+        'oce_status',
         'order_via',
         'notes',
+        'invoice_footer',
+        'invoice_observations',
         'promise_date',
         'is_high_priority',
         'total_amount',
@@ -47,6 +50,12 @@ class Sale extends Model implements HasMedia, Auditable
         'pre_invoice_folio', // folio de pre-factura (si aplica)
         'stamped_invoice_folio', // folio de factura timbrada (si aplica)
         'billing_status', // nuevo campo para indicar el estatus de facturación ('Pendiente Pre-factura', 'Pre-facturada', 'Pendiente Timbrado', 'Timbrada')
+        'pre_invoice_status', // revisión de la pre-factura por el cliente: Aceptada, Rechazada, Cambios solicitados, Timbrado solicitado
+        'pre_invoice_review_reason', // justificación del rechazo o de los cambios solicitados
+        'pre_invoice_reviewed_at',
+        'pre_invoice_reviewed_by_name',
+        'stamping_requested_at',
+        'stamping_requested_by_name',
     ];
 
     protected $guarded = ['id'];
@@ -57,6 +66,8 @@ class Sale extends Model implements HasMedia, Auditable
         'is_high_priority' => 'boolean',
         'has_low_price' => 'boolean', // NUEVO: Casteo a booleano
         'authorization_withdrawn_for_edit' => 'boolean',
+        'pre_invoice_reviewed_at' => 'datetime',
+        'stamping_requested_at' => 'datetime',
     ];
 
     protected $appends = ['utility_data', 'production_summary'];
@@ -83,6 +94,298 @@ class Sale extends Model implements HasMedia, Auditable
     public function invoice(): HasOne
     {
         return $this->hasOne(Invoice::class);
+    }
+
+    /**
+     * Pre-facturas y facturas timbradas registradas por folio.
+     */
+    public function invoiceDocuments(): HasMany
+    {
+        return $this->hasMany(SaleInvoiceDocument::class);
+    }
+
+    /**
+     * Solicitudes de cancelación de facturas timbradas de la orden.
+     */
+    public function cancellationRequests(): HasMany
+    {
+        return $this->hasMany(InvoiceCancellationRequest::class);
+    }
+
+    /**
+     * Sincroniza los documentos de facturación con los folios capturados en la
+     * orden. Solo crea los documentos faltantes: eliminar un folio es una acción
+     * explícita (`deleteInvoiceDocument`) para no borrar datos por error.
+     */
+    public function syncInvoiceDocuments(): void
+    {
+        $this->syncInvoiceDocumentsOfType(SaleInvoiceDocument::TYPE_PRE_INVOICE, $this->pre_invoice_folio);
+        $this->syncInvoiceDocumentsOfType(SaleInvoiceDocument::TYPE_INVOICE, $this->stamped_invoice_folio);
+
+        $this->unsetRelation('invoiceDocuments');
+    }
+
+    private function syncInvoiceDocumentsOfType(string $type, ?string $value): void
+    {
+        $folios = collect(explode(',', (string) $value))
+            ->map(fn ($folio) => trim($folio))
+            ->filter()
+            ->unique()
+            ->values();
+
+        foreach ($folios as $folio) {
+            $this->invoiceDocuments()->firstOrCreate(
+                [
+                    'type' => $type,
+                    'folio' => $folio,
+                ],
+                [
+                    // Los folios capturados con el selector "Folios Factura Timbrada"
+                    // no pertenecen a ninguna pre-factura: se registran como
+                    // independientes. Para vincularlos se usa la columna derecha
+                    // de su pre-factura correspondiente.
+                    'is_independent' => $type === SaleInvoiceDocument::TYPE_INVOICE,
+                ]
+            );
+        }
+    }
+
+    /**
+     * Crea los documentos que falten a partir de los folios capturados antes de
+     * existir `sale_invoice_documents` (OVs antiguas). Las facturas quedan sin
+     * vínculo para emparejarse por orden con su pre-factura y poder recibir sus
+     * archivos. Solo actúa cuando la orden aún no tiene documentos de ese tipo.
+     */
+    public function materializeLegacyInvoiceDocuments(): void
+    {
+        $created = false;
+
+        $foliosByType = [
+            SaleInvoiceDocument::TYPE_PRE_INVOICE => $this->pre_invoice_folio,
+            SaleInvoiceDocument::TYPE_INVOICE => $this->stamped_invoice_folio,
+        ];
+
+        foreach ($foliosByType as $type => $value) {
+            if ($this->invoiceDocuments()->where('type', $type)->exists()) {
+                continue;
+            }
+
+            $folios = collect(explode(',', (string) $value))
+                ->map(fn ($folio) => trim((string) $folio))
+                ->filter()
+                ->unique()
+                ->values();
+
+            foreach ($folios as $folio) {
+                $this->invoiceDocuments()->firstOrCreate(
+                    ['type' => $type, 'folio' => $folio],
+                    ['is_independent' => false]
+                );
+
+                $created = true;
+            }
+        }
+
+        if ($created) {
+            $this->unsetRelation('invoiceDocuments');
+        }
+    }
+
+    /**
+     * Registra un folio de factura timbrada, opcionalmente vinculado a la
+     * pre-factura que le dio origen. Mantiene `stamped_invoice_folio` en sincronía.
+     */
+    public function addInvoiceDocument(string $folio, ?SaleInvoiceDocument $preInvoice = null, bool $independent = false): SaleInvoiceDocument
+    {
+        $folio = trim($folio);
+
+        $document = $this->invoiceDocuments()->firstOrCreate(
+            [
+                'type' => SaleInvoiceDocument::TYPE_INVOICE,
+                'folio' => $folio,
+            ],
+            [
+                'pre_invoice_document_id' => $preInvoice?->id,
+                'is_independent' => $independent,
+            ]
+        );
+
+        if ($preInvoice && (int) $document->pre_invoice_document_id !== (int) $preInvoice->id) {
+            $document->update([
+                'pre_invoice_document_id' => $preInvoice->id,
+                'is_independent' => false,
+            ]);
+        }
+
+        $this->refreshStampedInvoiceFolios();
+
+        return $document;
+    }
+
+    /**
+     * Reescribe los campos de folios (`pre_invoice_folio` / `stamped_invoice_folio`)
+     * a partir de los documentos registrados y ajusta el estatus de facturación.
+     */
+    public function refreshInvoiceFolios(string $type): void
+    {
+        $field = $type === SaleInvoiceDocument::TYPE_PRE_INVOICE ? 'pre_invoice_folio' : 'stamped_invoice_folio';
+
+        // Las facturas canceladas se conservan en el historial, pero ya no forman
+        // parte de los folios vigentes de la orden.
+        $folios = $this->invoiceDocuments()
+            ->where('type', $type)
+            ->where(function ($query) {
+                $query->whereNull('status')
+                    ->orWhere('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+            })
+            ->orderBy('id')
+            ->pluck('folio')
+            ->implode(', ');
+
+        $hasInvoices = $this->invoiceDocuments()
+            ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+            ->where(function ($query) {
+                $query->whereNull('status')
+                    ->orWhere('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+            })
+            ->exists();
+        $hasPreInvoices = $this->invoiceDocuments()->where('type', SaleInvoiceDocument::TYPE_PRE_INVOICE)->exists();
+
+        $billingStatus = $hasInvoices
+            ? 'Timbrada'
+            : ($hasPreInvoices ? 'Pre-facturada' : 'Pendiente Pre-factura');
+
+        $this->updateQuietly([
+            $field => $folios !== '' ? $folios : null,
+            'billing_status' => $billingStatus,
+        ]);
+
+        $this->unsetRelation('invoiceDocuments');
+    }
+
+    /**
+     * Reescribe el campo `stamped_invoice_folio` con los folios registrados.
+     */
+    public function refreshStampedInvoiceFolios(): void
+    {
+        $this->refreshInvoiceFolios(SaleInvoiceDocument::TYPE_INVOICE);
+    }
+
+    /**
+     * Elimina un folio (pre-factura o factura) junto con sus archivos.
+     * Las facturas vinculadas a una pre-factura eliminada quedan sin vínculo.
+     */
+    public function deleteInvoiceDocument(SaleInvoiceDocument $document): void
+    {
+        $folio = $document->folio;
+        $type = $document->type;
+
+        if ($type === SaleInvoiceDocument::TYPE_PRE_INVOICE) {
+            // Las facturas timbradas no se eliminan: solo pierden el vínculo para
+            // conservar los comprobantes ya registrados.
+            $this->invoiceDocuments()
+                ->where('pre_invoice_document_id', $document->id)
+                ->update([
+                    'pre_invoice_document_id' => null,
+                    'is_independent' => true,
+                ]);
+        }
+
+        $this->deleteDocumentMedia($type, $folio);
+
+        $document->delete();
+
+        $this->refreshInvoiceFolios($type);
+    }
+
+    private function deleteDocumentMedia(string $type, string $folio): void
+    {
+        $collections = $type === SaleInvoiceDocument::TYPE_PRE_INVOICE
+            ? ['pre_invoice_pdf', 'pre_invoice_xml', 'pre_invoice_review_evidence']
+            : ['invoice_pdf', 'invoice_xml'];
+
+        $this->media()
+            ->whereIn('collection_name', $collections)
+            ->get()
+            ->filter(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio)
+            ->each(fn ($file) => $file->delete());
+    }
+
+    /**
+     * Indica si la pre-factura de un folio ya tiene archivos PDF/XML cargados.
+     */
+    public function hasPreInvoiceFiles(string $folio): bool
+    {
+        return $this->media()
+            ->whereIn('collection_name', ['pre_invoice_pdf', 'pre_invoice_xml'])
+            ->get()
+            ->contains(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio);
+    }
+
+    /**
+     * Indica si ya se subió al menos un archivo de una factura timbrada. Cuando
+     * esto sucede, la pre-factura ya no admite cambios ni solicitudes.
+     */
+    public function hasUploadedStampedInvoiceFile(): bool
+    {
+        $folios = $this->invoiceDocuments()
+            ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+            ->pluck('folio');
+
+        if ($folios->isEmpty()) {
+            return false;
+        }
+
+        return $this->media()
+            ->whereIn('collection_name', ['invoice_pdf', 'invoice_xml'])
+            ->get()
+            ->contains(fn ($file) => in_array(
+                $file->custom_properties['folio'] ?? null,
+                $folios->all(),
+                true
+            ));
+    }
+
+    /**
+     * Indica si la pre-factura indicada ya tiene su factura timbrada con archivos
+     * cargados. Se evalúa por pre-factura, porque una orden puede tener varias
+     * pre-facturas y cada una mantiene su propio proceso de revisión.
+     */
+    public function hasUploadedStampedInvoiceFileFor(SaleInvoiceDocument $preInvoice): bool
+    {
+        $folios = $this->invoiceDocuments()
+            ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+            ->where('pre_invoice_document_id', $preInvoice->id)
+            ->where(function ($query) {
+                $query->whereNull('status')
+                    ->orWhere('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+            })
+            ->pluck('folio');
+
+        if ($folios->isEmpty()) {
+            return false;
+        }
+
+        return $this->media()
+            ->whereIn('collection_name', ['invoice_pdf', 'invoice_xml'])
+            ->get()
+            ->contains(fn ($file) => in_array(
+                $file->custom_properties['folio'] ?? null,
+                $folios->all(),
+                true
+            ));
+    }
+
+    /**
+     * Elimina únicamente la evidencia de revisión de un documento de pre-factura.
+     */
+    public function clearInvoiceDocumentEvidence(string $folio): void
+    {
+        $this->media()
+            ->where('collection_name', 'pre_invoice_review_evidence')
+            ->get()
+            ->filter(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio)
+            ->each(fn ($file) => $file->delete());
     }
 
     /** contacto */
@@ -368,5 +671,20 @@ class Sale extends Model implements HasMedia, Auditable
         // una factura, por lo que cada colección admite varios archivos.
         $this->addMediaCollection('invoice_pdf');
         $this->addMediaCollection('invoice_xml');
+
+        // Archivos de la pre-factura enviada al cliente (PDF y XML).
+        $this->addMediaCollection('pre_invoice_pdf');
+        $this->addMediaCollection('pre_invoice_xml');
+
+        // Evidencia (captura de WhatsApp/correo, etc.) de la aceptación, rechazo o
+        // solicitud de cambios de la pre-factura.
+        $this->addMediaCollection('pre_invoice_review_evidence');
+
+        // Testigos de producción de la orden: producto terminado, producto empacado
+        // con caja abierta y folio de producción. Se suben desde los detalles de
+        // producción y se consultan desde los detalles de la orden.
+        $this->addMediaCollection('production_testigo_product')->singleFile();
+        $this->addMediaCollection('production_testigo_packaging')->singleFile();
+        $this->addMediaCollection('production_testigo_folio')->singleFile();
     }
 }

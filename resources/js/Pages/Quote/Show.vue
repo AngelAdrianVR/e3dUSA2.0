@@ -230,7 +230,7 @@
                             </div>
 
                             <div class="flex justify-between items-center rounded-lg bg-gray-100 px-3 py-2">
-                                <span class="font-semibold text-gray-600">{{ quote.is_spanish_template ? 'Subtotal (Aprobados)' : 'Subtotal (Approved)' }}:</span>
+                                <span class="font-semibold text-gray-600">{{ quote.is_spanish_template ? 'Subtotal (Mostrados)' : 'Subtotal (Shown)' }}:</span>
                                 <span class="font-bold text-lg print:text-sm text-gray-900">{{ formatNumber(quote.total_data.subtotal) }} {{ quote.currency }}</span>
                             </div>
 
@@ -283,6 +283,7 @@
                         <li>{{ quote.is_spanish_template ? 'Fletes y acarreos' : 'Freight & handling' }}: <span class="font-bold text-blue-600">{{ quote.freight_option }}</span> <span v-if="quote.freight_cost > 0" :class="{ 'line-through': quote.is_freight_cost_stroked }">({{ formatNumber(quote.freight_cost) }} {{ quote.currency }})</span>.</li>
                         <li>{{ quote.is_spanish_template ? 'Precios en' : 'Prices in' }}: <span class="font-bold text-blue-600">{{ quote.currency }}</span>.</li>
                         <li>{{ quote.validity || (quote.is_spanish_template ? 'Cotización válida por 21 días' : 'Quote valid for 21 days') }}.</li>
+                        <li class="font-bold texs-xl">{{ quote.is_spanish_template ? '** Facturación: PUE si se liquida antes o al momento de emitir; PPD (con complemento de pago posterior) si se paga después de emitida.**' : '**Quote: PUE if paid before issuance; PPD (with post-issuance payment complement) if paid after issuance.**' }}.</li>
                     </ol>
                 </section>
                 

@@ -9,11 +9,13 @@ use App\Models\Sale;
 use App\Models\SaleProduct;
 use App\Models\User;
 use App\Notifications\TaskAssignedNotification;
+use App\Services\SaleTestigoService;
 use App\Services\ShippingRateSuggestionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
@@ -36,11 +38,17 @@ class ProductionController extends Controller
                 ->with([
                     'user:id,name,profile_photo_path',
                     'branch:id,name',
-                    'productions.tasks:id,production_id,status,operator_id,started_at,finished_at,name',
+                    'productions.tasks:id,production_id,status,operator_id,started_at,finished_at,name,estimated_time_minutes',
                     'productions.tasks.operator:id,name,profile_photo_path',
+                    'productions.saleProduct.product:id,name',
                     'saleProducts:id,sale_id,product_id,quantity_to_produce',
-                    'saleProducts.product:id,name,code,measure_unit',
+                    'saleProducts.product:id,name,code,measure_unit,parent_id',
                     'saleProducts.product.media',
+                    'saleProducts.product.parent:id,name',
+                    'saleProducts.product.components:id,name',
+                    'saleProducts.product.components.media',
+                    'saleProducts.product.parent.components:id,name',
+                    'saleProducts.product.parent.components.media',
                     // Adeudos (piezas pendientes de rebajar) para el indicador del manager
                     'saleProducts.shortages' => function ($query) {
                         $query->pending()->with('product:id,name,code,measure_unit');
@@ -272,6 +280,9 @@ class ProductionController extends Controller
             'contact.details',
             'user:id,name,profile_photo_path', // Usuario que creó la venta
 
+            // Archivos de la orden (testigos de producción, facturas, OCE).
+            'media',
+
             // Información de envío (paquetería, guía, fecha promesa)
             'shipments',
 
@@ -314,6 +325,67 @@ class ProductionController extends Controller
             'sale' => $sale,
             'suggestedShippingRates' => (new ShippingRateSuggestionService())->forSale($sale),
         ]);
+    }
+
+    /**
+     * Sube (o reemplaza) el testigo de producción de una categoría:
+     * producto terminado, producto empacado con caja abierta o folio de producción.
+     */
+    public function storeTestigo(Request $request, Sale $sale, SaleTestigoService $testigos)
+    {
+        abort_unless(
+            $this->canManageTestigos($sale, Auth::user()),
+            403,
+            'No tienes permiso para subir testigos de producción de esta orden.'
+        );
+
+        $validated = $request->validate([
+            'testigo_type' => ['required', Rule::in(array_keys(SaleTestigoService::COLLECTIONS))],
+            'image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ]);
+
+        $testigos->store($sale, $validated['testigo_type'], $request->file('image'), Auth::user());
+
+        return back()->with('success', 'Testigo de producción guardado correctamente.');
+    }
+
+    /**
+     * Elimina un testigo de producción de la orden.
+     */
+    public function destroyTestigo(Sale $sale, int $media, SaleTestigoService $testigos)
+    {
+        abort_unless(
+            $this->canManageTestigos($sale, Auth::user()),
+            403,
+            'No tienes permiso para eliminar testigos de producción de esta orden.'
+        );
+
+        $testigos->destroy($sale, $media);
+
+        return back()->with('success', 'Testigo de producción eliminado correctamente.');
+    }
+
+    /**
+     * Producción (jefe/administración) y operadores asignados a la orden pueden
+     * subir los testigos desde los detalles de producción.
+     */
+    private function canManageTestigos(Sale $sale, ?User $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        if ($user->hasAnyRole(['Jefe de producción', 'Super Administrador', 'Samuel', 'Asistente de director'])) {
+            return true;
+        }
+
+        if ($user->permissions->contains('name', 'Editar ordenes de produccion')) {
+            return true;
+        }
+
+        return $sale->productions()
+            ->whereHas('tasks', fn ($query) => $query->where('operator_id', $user->id))
+            ->exists();
     }
 
     public function edit(Sale $production)

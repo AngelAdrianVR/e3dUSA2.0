@@ -358,6 +358,41 @@
                                     <span v-else class="text-xs text-gray-400">N/A</span>
                                 </template>
                             </el-table-column>
+                            <!-- AVANCE DEL PROCESO: barra, porcentaje y tareas completadas/totales -->
+                            <el-table-column label="Avance" width="165" align="center">
+                                <template #default="scope">
+                                    <el-tooltip placement="left" effect="dark">
+                                        <template #content>
+                                            <div class="text-xs space-y-1 min-w-[190px]">
+                                                <p class="font-bold mb-1">Avance del proceso</p>
+                                                <p v-for="group in progressFor(scope.row).groups" :key="group.key"
+                                                    class="flex justify-between gap-4">
+                                                    <span>{{ group.label }}</span>
+                                                    <span class="font-semibold">{{ groupDone(group) }}/{{ group.items.length }}</span>
+                                                </p>
+                                                <p class="pt-1 mt-1 border-t border-white/20 flex justify-between gap-4">
+                                                    <span>Tareas de producción</span>
+                                                    <span class="font-semibold">{{ productionTasksLabel(scope.row) }}</span>
+                                                </p>
+                                            </div>
+                                        </template>
+                                        <div class="cursor-help w-full">
+                                            <div class="flex items-center justify-between text-[11px] font-semibold mb-1">
+                                                <span :style="{ color: progressPercentColor(progressFor(scope.row).percentage) }">
+                                                    {{ progressFor(scope.row).percentage }}%
+                                                </span>
+                                                <span class="text-gray-500 dark:text-gray-400">
+                                                    {{ progressFor(scope.row).completed }}/{{ progressFor(scope.row).total }} tareas
+                                                </span>
+                                            </div>
+                                            <div class="h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-slate-700">
+                                                <div class="h-full rounded-full transition-all duration-500"
+                                                    :style="progressBarStyle(progressFor(scope.row).percentage)"></div>
+                                            </div>
+                                        </div>
+                                    </el-tooltip>
+                                </template>
+                            </el-table-column>
 
                             <!-- Menú de acciones por fila (fijo a la derecha) -->
                             <el-table-column align="center" width="70" fixed="right">
@@ -490,6 +525,8 @@ import { es } from 'date-fns/locale';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Link, router, useForm } from "@inertiajs/vue3";
 import axios from 'axios';
+import { buildSaleProcessChecklist, summarizeChecklist } from '@/Composables/saleProcessChecklist.js';
+import { progressColor, progressGradient } from '@/Composables/progressColors.js';
 
 export default {
     data() {
@@ -537,8 +574,50 @@ export default {
             if (this.isPendingFilter) return 'Pendiente de seguimiento';
             return null;
         },
+        /*
+         * Avance del proceso por orden: se calcula una sola vez por fila para
+         * mostrar la barra, el porcentaje y las tareas completadas/totales.
+         */
+        progressBySale() {
+            const map = {};
+
+            (this.tableData || []).forEach((row) => {
+                const sampleStatus = row.sample_tracking_status ?? row.status;
+                const checklist = buildSaleProcessChecklist(row, {
+                    sampleStatus,
+                    linkedSampleTracking: row.sample_tracking_status
+                        ? { status: row.sample_tracking_status, will_be_returned: row.sample_tracking_will_be_returned }
+                        : null,
+                });
+
+                map[row.id] = summarizeChecklist(checklist);
+            });
+
+            return map;
+        },
     },
     methods: {
+        // Avance del proceso de una orden (barra + porcentaje + tareas).
+        progressFor(row) {
+            return this.progressBySale[row.id] ?? { groups: [], completed: 0, total: 0, percentage: 0 };
+        },
+        groupDone(group) {
+            return (group.items ?? []).filter((item) => item.done).length;
+        },
+        productionTasksLabel(row) {
+            const summary = row.production_summary ?? {};
+
+            return `${summary.completed_tasks ?? 0}/${summary.total_tasks ?? 0}`;
+        },
+        progressBarStyle(percentage) {
+            return {
+                width: `${percentage}%`,
+                backgroundImage: progressGradient(percentage),
+            };
+        },
+        progressPercentColor(percentage) {
+            return progressColor(percentage);
+        },
         async handleSearch() {
             this.loading = true;
             try {

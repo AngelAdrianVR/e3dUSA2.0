@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Setting;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Spatie\Permission\Models\Role;
@@ -17,12 +16,6 @@ class RolePermissionController extends Controller
             'roles' => Role::with('permissions:id,name')->get(),
             // Carga todos los permisos y los agrupa por el campo 'module'
             'permissions' => Permission::all()->groupBy('module'),
-            // Configuraciones globales del sistema
-            'settings' => [
-                Setting::ALLOW_DUPLICATE_CONTACTS => Setting::getBool(Setting::ALLOW_DUPLICATE_CONTACTS),
-            ],
-            // Solo el Super Administrador puede activar/desactivar configuraciones
-            'canManageSettings' => $request->user()?->hasRole('Super Administrador') ?? false,
         ]);
     }
 

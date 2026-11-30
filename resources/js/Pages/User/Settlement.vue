@@ -29,13 +29,19 @@
                         <td class="label">Fecha de Ingreso:</td>
                         <td>{{ formatDate(settlement.join_date) }}</td>
                         <td class="label">Fecha de Terminación:</td>
-                        <td>{{ formatDate(settlement.current_date) }}</td>
+                        <td>{{ formatDate(settlement.termination_date) }}</td>
                     </tr>
                     <tr>
                         <td class="label">Años de Servicio:</td>
-                        <td>{{ settlement.years_of_service }} años</td>
+                        <td>{{ formatNumber(settlement.years_of_service) }} años</td>
+                        <td class="label">Salario Semanal:</td>
+                        <td>{{ formatCurrency(settlement.weekly_salary) }}</td>
+                    </tr>
+                    <tr>
                         <td class="label">Salario Diario:</td>
                         <td>{{ formatCurrency(settlement.daily_salary) }}</td>
+                        <td class="label">Días desde Última Anualidad:</td>
+                        <td>{{ settlement.days_since_anniversary }} días</td>
                     </tr>
                 </table>
             </div>
@@ -56,8 +62,11 @@
                             <td>Vacaciones Pendientes</td>
                             <td>
                                 {{ settlement.available_vacation_days > 0
-                                    ? settlement.available_vacation_days.toFixed(2) + ' días'
+                                    ? formatNumber(settlement.available_vacation_days) + ' días'
                                     : 'Sin días disponibles' }}
+                                <span v-if="settlement.proportional_vacation_days > 0" class="detail-note">
+                                    (proporcional del periodo: {{ formatNumber(settlement.proportional_vacation_days) }} días)
+                                </span>
                             </td>
                             <td class="amount">{{ formatCurrency(settlement.vacation_pay) }}</td>
                         </tr>
@@ -70,19 +79,26 @@
                         </tr>
                         <tr>
                             <td>Parte Proporcional de Aguinaldo</td>
-                            <td>{{ settlement.days_since_anniversary }} días desde última anualidad</td>
+                            <td>15 días × {{ settlement.days_since_anniversary }} días / 365</td>
                             <td class="amount">{{ formatCurrency(settlement.aguinaldo_proportional) }}</td>
                         </tr>
                         <tr>
-                            <td>Salarios Devengados (Nómina Pendiente)</td>
+                            <td>Días Laborados No Pagados</td>
                             <td>
-                                <template v-if="settlement.payroll_week">
-                                    Semana {{ formatDate(settlement.payroll_week.start_date) }} —
-                                    {{ formatDate(settlement.payroll_week.end_date) }}
+                                <template v-if="settlement.pending_worked_days > 0">
+                                    {{ settlement.pending_worked_days }}
+                                    {{ settlement.pending_worked_days === 1 ? 'día' : 'días' }}
+                                    ({{ formatDate(settlement.pending_period_start) }} —
+                                    {{ formatDate(settlement.pending_period_end) }})
                                 </template>
-                                <template v-else>Sin periodo abierto</template>
+                                <template v-else>Sin días pendientes</template>
                             </td>
                             <td class="amount">{{ formatCurrency(settlement.pending_payroll) }}</td>
+                        </tr>
+                        <tr v-if="settlement.adjustment !== 0">
+                            <td>Ajuste de Redondeo</td>
+                            <td>Redondeo a peso cerrado</td>
+                            <td class="amount">{{ formatCurrency(settlement.adjustment) }}</td>
                         </tr>
                     </tbody>
                     <tfoot>
@@ -139,7 +155,7 @@
 
             <!-- Fecha del documento -->
             <div class="doc-section doc-footer">
-                <p>Fecha de elaboración: {{ formatDate(settlement.current_date) }}</p>
+                <p>Fecha de elaboración: {{ formatDate(settlement.generated_at) }}</p>
                 <p>Montos expresados en pesos mexicanos (MXN).</p>
             </div>
         </div>
@@ -161,6 +177,8 @@ const formatCurrency = (value) =>
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
     }).format(value);
+
+const formatNumber = (value) => Number(value ?? 0).toFixed(2);
 
 const formatDate = (dateString) =>
     new Date(dateString.split('T')[0] + 'T00:00:00').toLocaleDateString('es-MX', {
@@ -369,6 +387,12 @@ html, body {
     border-top: 2px solid #111827;
     color: #111827;
     padding: 8px 8px;
+}
+.detail-note {
+    display: block;
+    font-size: 11px;
+    color: #6b7280;
+    margin-top: 2px;
 }
 .total-in-words {
     font-size: 12px;

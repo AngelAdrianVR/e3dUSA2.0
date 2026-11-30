@@ -23,10 +23,10 @@ const iconClass = computed(() => {
             @mouseenter="hovering = true"
             @mouseleave="hovering = false"
             :href="href"
-            class="w-full px-3 py-1 text-sm leading-5 text-gray-700 dark:text-gray-200
+            class="w-full px-3 py-1.5 text-sm leading-5 rounded-lg text-gray-700 dark:text-gray-200
                 hover:bg-primary hover:text-white dark:hover:bg-primary
                 focus:outline-none focus:bg-primary focus:text-white
-                transition duration-150 ease-in-out flex justify-between items-center rounded-md"
+                transition-colors duration-150 flex justify-between items-center"
             :class="{
                 'bg-primary text-white': active
             }"

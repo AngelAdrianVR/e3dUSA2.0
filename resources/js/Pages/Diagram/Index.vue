@@ -485,7 +485,7 @@ export default {
                     ],
                     notifications: [
                         'BillingNotification (job NotifyBillingDepartmentJob) → Cobranza: “requiere Pre-factura”.',
-                        'LowStockNotificationMail (job CheckLowStockAndNotifyJob) → roles y correos de almacén/compras si un producto o componente llega al mínimo.',
+                        'LowStockSaleNotification (job CheckLowStockAndNotifyJob) → correo y notificación en base de datos a Almacenista, Compras, Samuel, Super Administrador y Jefe de producción cuando un producto o componente llega al mínimo.',
                     ],
                     system: 'sale.status = Pendiente · sale_products.quantity_to_produce · shipments.status = Pendiente · storages.quantity',
                 },
@@ -546,7 +546,7 @@ export default {
                         { type: 'Salida', text: 'Consumos, envíos, mermas y ajustes negativos.' },
                     ],
                     notifications: [
-                        'LowStockNotificationMail → correo de stock bajo (roles y direcciones configuradas).',
+                        'LowStockSaleNotification → correo y notificación en base de datos por stock bajo.',
                         'StockRepositionNotification → notificación de reposición de stock.',
                         'Notificaciones del módulo de requisiciones (creación, autorización, pago, arribo).',
                     ],

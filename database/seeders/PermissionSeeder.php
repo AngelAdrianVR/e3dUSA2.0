@@ -23,6 +23,8 @@ class PermissionSeeder extends Seeder
             'Quioscos' => ['Gestionar quioscos'],
             'Personal' => ['Ver personal', 'Crear personal', 'Editar personal'],
             'Roles' => ['Ver roles y permisos', 'Crear roles y permisos', 'Editar roles y permisos', 'Eliminar roles y permisos'],
+
+            'Configuraciones' => ['Ver configuraciones'],
             'Bonos' => ['Ver bonos', 'Crear bonos', 'Editar bonos', 'Eliminar bonos'],
             'Descuentos' => ['Ver descuentos', 'Crear descuentos', 'Editar descuentos', 'Eliminar descuentos'],
             'Días festivos' => ['Ver dias festivos', 'Crear dias festivos', 'Editar dias festivos', 'Eliminar dias festivos'],

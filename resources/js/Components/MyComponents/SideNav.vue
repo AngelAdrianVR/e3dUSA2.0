@@ -1,40 +1,35 @@
 <template>
     <!-- sideNav -->
     <div class="h-screen hidden md:block p-3 bg-white dark:bg-zinc-900">
-        <div class="bg-gray-100 dark:bg-zinc-800 h-full rounded-2xl flex flex-col p-2 relative mx-1">
-            <div class="">
-                <figure class="size-16 mb-3 mx-auto relative p-2">
-                    <img class="w-full h-full object-contain rounded-full" src="/images/isoLogoEmblems.png"
-                        alt="Logo de la Empresa" />
-
-                    <div v-if="loading" class="absolute inset-0 rounded-full animate-spin
-                                border-2 border-blue-500 border-t-red-500">
-                    </div>
-                </figure>
+        <div class="bg-gray-100 dark:bg-zinc-800 h-full rounded-[2rem] flex flex-col p-2 relative mx-1 ring-1 ring-gray-900/5 shadow-[0_18px_45px_-30px_rgba(15,23,42,0.35)] dark:ring-white/5">
+            <div class="pt-1">
+                <AiLogoButton
+                    class="mx-auto mb-3"
+                    :loading="loading"
+                    :enabled="aiAssistantEnabled"
+                    @click="openAiChat"
+                />
             </div>
             <nav class="flex flex-col h-full">
                 <div @click="showModal = true" v-if="$page.props.auth.user?.employee_properties"
-                    class="cursor-pointer hover:underline mb-4 p-2 items-center font-semibold text-xs text-[#0355B5] flex flex-col text-center">
-                    <span>Horas / semana</span>
-                    <span>{{ '$page.props.week_time.formatted' }} / {{
-                        ' $page.props.auth.user?.employee_properties?.hours_per_week_formatted' ?? '0 h' }}</span>
+                    class="cursor-pointer mb-4 px-2 py-2 items-center font-semibold text-xs text-primary flex flex-col text-center rounded-2xl bg-primary/5 hover:bg-primary/10 ring-1 ring-primary/10 dark:text-blue-300 dark:bg-white/5 dark:hover:bg-white/10 dark:ring-white/10 transition-colors duration-200">
+                    <span class="uppercase tracking-wide text-[9px] leading-tight opacity-70">Horas / semana</span>
+                    <span class="text-[11px] font-bold whitespace-nowrap">
+                        {{ $page.props.auth.user?.employee_properties?.hours_per_week
+                            ?? $page.props.auth.user?.employee_detail?.hours_per_week ?? 0 }} h
+                    </span>
                 </div>
 
-                <div class="space-y-1 mx-auto">
+                <div :key="$page.url" class="space-y-1.5 mx-auto">
                     <template v-for="(menu, index) in topMenus" :key="'top-' + index">
-                        <SideNavLink class="relative" v-if="menu.show" :href="menu.route" :active="menu.active"
-                            :dropdown="menu.dropdown" :label="menu.label">
+                        <SideNavLink class="nav-item-enter relative" v-if="menu.show" :href="menu.route" :active="menu.active"
+                            :dropdown="menu.dropdown" :label="menu.label"
+                            :style="{ animationDelay: `${index * 45}ms` }">
                             <template #trigger>
-                                <div v-if="menu.active" class="absolute left-0 h-7 w-1 rounded-r-md bg-blue-700 dark:bg-blue-300
-                                    dark:shadow-[0_0_8px_5px_rgba(50,50,255,0.9)] 
-                                    before:content-[''] before:absolute before:inset-0 
-                                    before:rounded-r-md before:blur-md 
-                                    before:bg-secondary before:opacity-50 
-                                    ">
-                                </div>
+                                <div v-if="menu.active" class="absolute left-0.5 top-1/2 -translate-y-1/2 h-6 w-1 rounded-full bg-primary dark:bg-blue-300 shadow-[0_0_10px_rgba(3,85,181,0.45)]"></div>
 
                                 <!-- Borde animado: el usuario tiene una tarea EN PROCESO -->
-                                <div v-if="menu.taskInProgress" class="task-glow absolute inset-0 rounded-xl pointer-events-none"></div>
+                                <div v-if="menu.taskInProgress" class="task-glow absolute inset-0 rounded-2xl pointer-events-none"></div>
 
                                 <span v-html="menu.icon"></span>
 
@@ -69,10 +64,10 @@
                             </template>
                             <template #content>
                                 <div
-                                    class="px-3 py-2 text-sm font-semibold bg-[#EAEAEA] dark:bg-zinc-800 text-gray-900 dark:text-white">
+                                    class="px-3 py-2 text-sm font-semibold bg-gray-50 dark:bg-zinc-800 text-gray-900 dark:text-white">
                                     {{ menu.label }}</div>
-                                <div class="border-t border-gray-300 dark:border-zinc-500"></div>
-                                <div class="p-1 space-y-1 bg-[#f2f2f2] dark:bg-zinc-800">
+                                <div class="border-t border-gray-200 dark:border-zinc-700"></div>
+                                <div class="p-1.5 space-y-1 bg-white dark:bg-zinc-800">
                                     <div v-for="option in menu.options" :key="option.label">
                                         <template v-if="option.show">
                                             <DropdownNavLink v-if="option.route" :href="route(option.route)"
@@ -92,10 +87,10 @@
                     </template>
                 </div>
 
-                <div class="mt-auto space-y-2 pt-4 mx-auto">
+                <div :key="'bottom-' + $page.url" class="mt-auto space-y-2 pt-4 mx-auto">
                     <template v-for="(menu, index) in bottomMenus" :key="'bottom-' + index">
-                        <SideNavLink v-if="menu.show" :href="menu.route" :active="menu.active" :dropdown="menu.dropdown"
-                            :label="menu.label">
+                        <SideNavLink v-if="menu.show" class="nav-item-enter relative" :href="menu.route" :active="menu.active" :dropdown="menu.dropdown"
+                            :label="menu.label" :style="{ animationDelay: `${(index + 1) * 45}ms` }">
                             <template #trigger>
                                 <span v-html="menu.icon"></span>
                                 <i v-if="menu.notifications"
@@ -105,7 +100,7 @@
                                 <div class="px-3 py-2 text-sm font-semibold text-gray-900 dark:text-white">{{ menu.label
                                     }}</div>
                                 <div class="border-t border-gray-200 dark:border-zinc-700"></div>
-                                <div class="p-1 space-y-1">
+                                <div class="p-1.5 space-y-1">
                                     <div v-for="option in menu.options" :key="option.label">
                                         <template v-if="option.show">
                                             <DropdownNavLink v-if="option.route" :href="route(option.route)"
@@ -125,7 +120,7 @@
 
                     <!-- Avatar de usuario -->
                     <div
-                        class="text-center w-full flex justify-center mb-4 border-t-2 border-gray-300 dark:border-zinc-700 pt-4">
+                        class="text-center w-full flex justify-center mb-4 border-t border-gray-200/80 dark:border-zinc-700/60 pt-4">
                         <button v-if="$page.props.jetstream.managesProfilePhotos"
                             @click="showProfileCard = !showProfileCard"
                             class="flex items-center space-x-2 text-sm border-2 rounded-full focus:outline-none transition"
@@ -386,6 +381,9 @@
             </div>
         </template>
     </DialogModal>
+
+    <!-- Asistente IA (simulación) -->
+    <AiAssistantChat v-if="aiAssistantEnabled" :show="showAiChat" @close="showAiChat = false" />
 </template>
 
 <script>
@@ -394,6 +392,8 @@ import SideNavLink from "@/Components/MyComponents/SideNavLink.vue";
 import DropdownNavLink from "@/Components/MyComponents/DropdownNavLink.vue";
 import CancelButton from "@/Components/MyComponents/CancelButton.vue";
 import ProfileCard from './ProfileCard.vue';
+import AiAssistantChat from "@/Components/MyComponents/AiAssistantChat.vue";
+import AiLogoButton from "@/Components/MyComponents/AiLogoButton.vue";
 import DialogModal from "@/Components/DialogModal.vue";
 import { ElMessage } from 'element-plus';
 import { useForm } from '@inertiajs/vue3';
@@ -773,11 +773,20 @@ export default {
                     dropdown: true,
                     show: true
                 },
+                {
+                    label: 'Configuración',
+                    icon: '<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-[19px]"><path stroke-linecap="round" stroke-linejoin="round" d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 0 1 1.37.49l1.296 2.247a1.125 1.125 0 0 1-.26 1.431l-1.003.827c-.293.241-.438.613-.43.992a7.723 7.723 0 0 1 0 .255c-.008.378.137.75.43.991l1.004.827c.424.35.534.955.26 1.43l-1.298 2.247a1.125 1.125 0 0 1-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.47 6.47 0 0 1-.22.128c-.331.183-.581.495-.644.869l-.213 1.281c-.09.543-.56.94-1.11.94h-2.594c-.55 0-1.019-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 0 1-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 0 1-1.369-.49l-1.297-2.247a1.125 1.125 0 0 1 .26-1.431l1.004-.827c.292-.24.437-.613.43-.991a6.932 6.932 0 0 1 0-.255c.007-.38-.138-.751-.43-.992l-1.004-.827a1.125 1.125 0 0 1-.26-1.43l1.297-2.247a1.125 1.125 0 0 1 1.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.086.22-.128.332-.183.582-.495.644-.869l.214-1.28Z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>',
+                    route: route('settings.index'),
+                    active: route().current('settings.*'),
+                    dropdown: false,
+                    show: this.$page.props.auth.user.permissions?.includes('Ver configuraciones'),
+                },
             ],
             showModal: false,
             payrollId: null,
             payrolls: null,
             showProfileCard: false,
+            showAiChat: false,
         }
     },
     props: {
@@ -792,8 +801,14 @@ export default {
         ProfileCard,
         SideNavLink,
         DialogModal,
+        AiAssistantChat,
+        AiLogoButton,
     },
     computed: {
+        // El asistente simulado se controla desde Configuraciones (global).
+        aiAssistantEnabled() {
+            return this.$page.props.settings?.ai_assistant_enabled ?? true;
+        },
         // Conteo combinado de notificaciones CRM (cotizaciones + órdenes de venta)
         crmNotificationCount() {
             const quoteCount = this.$page.props.pending_quote_notifications ?? 0;
@@ -802,7 +817,7 @@ export default {
         },
         // Separa los menús que irán en la parte inferior
         bottomMenus() {
-            const bottomLabels = ['Configuración'];
+            const bottomLabels = [];
             return this.menus.map(menu => {
                 if (menu.label === 'CRM' && this.crmNotificationCount > 0) {
                     return { ...menu, notifications: true };
@@ -812,7 +827,7 @@ export default {
         },
         // Filtra los menús que no están en la parte inferior
         topMenus() {
-            const bottomLabels = ['Configuración'];
+            const bottomLabels = [];
             return this.menus.map(menu => {
                 if (menu.label === 'CRM' && this.crmNotificationCount > 0) {
                     // Clonamos el menú CRM e inyectamos notificaciones dinámicas en sus opciones
@@ -862,6 +877,14 @@ export default {
         },
     },
     methods: {
+        openAiChat() {
+            if (!this.aiAssistantEnabled) {
+                ElMessage.info('El asistente IA está desactivado en Configuraciones.');
+                return;
+            }
+
+            this.showAiChat = true;
+        },
         /**
          * El módulo de requisiciones acepta tanto los permisos granulares
          * (Ver/Crear/Editar...) como los definidos en la especificación
@@ -971,6 +994,15 @@ export default {
         },
     },
     mounted() {
+        // Permite abrir los modales globales desde el menú móvil.
+        window.addEventListener('open-carpet-calculator', this.openCarpetCalculator);
+        window.addEventListener('open-report-modal', this.openReportModal);
+        window.addEventListener('open-ai-chat', this.openAiChat);
+    },
+    beforeUnmount() {
+        window.removeEventListener('open-carpet-calculator', this.openCarpetCalculator);
+        window.removeEventListener('open-report-modal', this.openReportModal);
+        window.removeEventListener('open-ai-chat', this.openAiChat);
     }
 }
 </script>
@@ -988,10 +1020,30 @@ export default {
     animation: task-glow 2.4s linear infinite;
 }
 
+/* Entrada escalonada de los ítems del sidebar en cada vista */
+.nav-item-enter {
+    animation: nav-item-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes nav-item-in {
+    from {
+        opacity: 0;
+        transform: translateX(-10px) scale(0.92);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(0) scale(1);
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .task-glow {
         animation: none;
         box-shadow: 0 0 0 2px rgba(245, 158, 11, .9);
+    }
+
+    .nav-item-enter {
+        animation: none;
     }
 }
 </style>

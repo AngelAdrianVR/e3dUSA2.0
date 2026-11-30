@@ -1,25 +1,23 @@
 <template>
-<Head title="Bienvenido" />
-  <div class="loader-main-container">
-      <!-- Elementos de fondo animados -->
-      <div class="bg-shape1"></div>
-      <div class="bg-shape2"></div>
+    <Head title="Bienvenido" />
 
-      <!-- Contenedor del logo y la animación de carga -->
-      <div class="loader-content">
-          <!-- Anillos de la animación del escáner -->
-          <div class="scanner-ring" style="animation-delay: 0s;"></div>
-          <div class="scanner-ring" style="animation-delay: 1s;"></div>
-          <div class="scanner-ring" style="animation-delay: 2s;"></div>
+    <main class="intro-shell" role="status" aria-live="polite" aria-label="Cargando sistema">
+        <div class="brand-halo"></div>
+        <div class="brand-ring"></div>
 
-          <!-- Logo con animación de pulso -->
-          <figure class="logo-figure">
-              <img class="logo-image"
-                   src="/images/isoLogoEmblems.png"
-                   alt="Logo de la Empresa" />
-          </figure>
-      </div>
-  </div>
+        <div class="logo-intro">
+            <div class="logo-shine-wrap">
+                <img src="/images/logo.png" alt="Emblems 3D USA" class="logo-img" />
+                <span class="logo-shine"></span>
+            </div>
+
+            <div class="intro-progress" aria-hidden="true">
+                <span></span>
+            </div>
+
+            <p class="intro-caption">Precisión · Control · Innovación</p>
+        </div>
+    </main>
 </template>
 
 <script setup>
@@ -34,115 +32,162 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* Contenedor principal */
-.loader-main-container {
+:global(body) {
+    margin: 0;
+    background: #f2f2ef;
+}
+
+/* Intro de carga con el mismo lenguaje visual del login */
+.intro-shell {
+    position: relative;
+    display: grid;
+    place-items: center;
     min-height: 100vh;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    background-color: #0d1117; /* Mismo fondo oscuro que el login */
-    position: relative;
     overflow: hidden;
+    background: #f2f2ef;
 }
 
-/* Contenedor del contenido del loader */
-.loader-content {
-    position: relative;
-    width: 224px; /* md:w-56 */
-    height: 224px; /* md:h-56 */
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 10;
-}
-
-/* Figura y logo */
-.logo-figure {
-    width: 192px;  /* w-48 */
-    height: 144px; /* h-36 */
-    padding: 8px; /* p-2 */
-    background-color: rgba(229, 231, 235, 0.1); /* bg-gray-200/10 */
-    border-radius: 9999px; /* rounded-full */
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    animation: pulse-logo 3s infinite ease-in-out;
-}
-
-.logo-image {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    border-radius: 9999px; /* rounded-full */
-}
-
-/* Animación del escáner (anillos expansivos) */
-.scanner-ring {
+.brand-halo {
     position: absolute;
-    width: 100%;
-    height: 100%;
+    top: 50%;
+    left: 50%;
+    width: min(70vw, 620px);
+    aspect-ratio: 1;
     border-radius: 50%;
-    border: 2px solid rgba(16, 92, 212, 0.87); /* Color azul del login, semitransparente */
-    animation: scan 3s infinite cubic-bezier(0.2, 0.6, 0.2, 1);
-    opacity: 0;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 68%);
+    transform: translate(-50%, -50%);
 }
 
-/* Formas de fondo y sus animaciones */
-.bg-shape1, .bg-shape2 {
+.brand-ring {
     position: absolute;
-    border-radius: 9999px;
-    filter: blur(120px);
-    opacity: 0.25;
+    top: 50%;
+    left: 50%;
+    width: min(56vw, 520px);
+    aspect-ratio: 1;
+    border: 1px solid rgba(17, 17, 17, 0.07);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
 }
 
-.bg-shape1 {
-    width: 400px;
-    height: 400px;
-    background: radial-gradient(circle, rgba(29, 78, 216, 1) 0%, rgba(30, 64, 175, 0) 70%);
-    top: -100px;
-    left: -100px;
-    animation: rotate-shapes 30s linear infinite alternate;
+.logo-intro {
+    position: relative;
+    z-index: 10;
+    width: clamp(260px, 32vw, 380px);
+    animation: logo-in 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.bg-shape2 {
-    width: 500px;
-    height: 500px;
-    background: radial-gradient(circle, rgba(147, 51, 234, 1) 0%, rgba(126, 34, 206, 0) 70%);
-    bottom: -150px;
-    right: -150px;
-    animation: rotate-shapes 40s linear infinite alternate-reverse;
+.logo-shine-wrap {
+    position: relative;
+    width: 100%;
+    line-height: 0;
+    filter:
+        drop-shadow(0 18px 20px rgba(17, 17, 17, 0.16))
+        drop-shadow(0 1px 0 rgba(255, 255, 255, 0.9));
 }
 
+.logo-img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
 
-/* Definiciones de Keyframes */
-@keyframes scan {
-    0% {
-        transform: scale(0.6);
+.logo-shine {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.95) 50%, transparent 65%);
+    background-position: 150% 0;
+    background-size: 250% 100%;
+    -webkit-mask-image: url('/images/logo.png');
+    mask-image: url('/images/logo.png');
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+    opacity: 0;
+    animation: logo-shine 4.6s ease-in-out infinite;
+    pointer-events: none;
+}
+
+.intro-progress {
+    width: 100%;
+    height: 2px;
+    margin-top: 22px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #e2e2dd;
+}
+
+.intro-progress span {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: #111111;
+    transform-origin: left;
+    animation: intro-progress 2s linear forwards;
+}
+
+.intro-caption {
+    margin: 18px 0 0;
+    color: #8a8a84;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.24em;
+    text-align: center;
+    text-transform: uppercase;
+}
+
+@keyframes logo-in {
+    from {
+        opacity: 0;
+        transform: scale(0.92);
+        filter: blur(6px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+        filter: blur(0);
+    }
+}
+
+@keyframes logo-shine {
+    0%,
+    55% {
+        background-position: 150% 0;
         opacity: 0;
     }
-    50% {
-        opacity: 1;
+    62% {
+        opacity: 0.9;
     }
     100% {
-        transform: scale(1.8);
+        background-position: -50% 0;
         opacity: 0;
     }
 }
 
-@keyframes pulse-logo {
-    0%, 100% {
-        transform: scale(1);
-        box-shadow: 0 10px 25px rgba(59, 130, 246, 0.2);
+@keyframes intro-progress {
+    from {
+        transform: scaleX(0);
     }
-    50% {
-        transform: scale(1.03);
-        box-shadow: 0 15px 35px rgba(59, 130, 246, 0.3);
+    to {
+        transform: scaleX(1);
     }
 }
 
-@keyframes rotate-shapes {
-    from { transform: rotate(0deg) scale(1); }
-    to { transform: rotate(360deg) scale(1.2); }
+@media (max-width: 640px) {
+    .logo-intro {
+        width: min(280px, 72vw);
+    }
+
+    .brand-ring {
+        width: min(80vw, 420px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .logo-intro,
+    .logo-shine,
+    .intro-progress span {
+        animation: none;
+    }
 }
 </style>

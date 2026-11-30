@@ -21,7 +21,7 @@ class ClearOldNotifications extends Command
      *
      * @var string
      */
-    protected $description = 'Deletes notifications that are older than 40 days.';
+    protected $description = 'Deletes notifications that are older than 30 days.';
 
     /**
      * Execute the console command.
@@ -33,8 +33,8 @@ class ClearOldNotifications extends Command
         $this->info('Starting to clear old notifications...');
         Log::info('Starting to clear old notifications...');
 
-        // Establecer la fecha límite (hace 40 días)
-        $cutoffDate = Carbon::now()->subDays(40);
+        // Establecer la fecha límite (hace 30 días)
+        $cutoffDate = Carbon::now()->subDays(30);
 
         // Eliminar las notificaciones antiguas usando el Query Builder para mejor rendimiento
         $deletedCount = DB::table('notifications')
@@ -42,8 +42,8 @@ class ClearOldNotifications extends Command
             ->delete();
 
         if ($deletedCount > 0) {
-            $this->info("Successfully deleted {$deletedCount} notifications older than 40 days.");
-            Log::info("Successfully deleted {$deletedCount} notifications older than 40 days.");
+            $this->info("Successfully deleted {$deletedCount} notifications older than 30 days.");
+            Log::info("Successfully deleted {$deletedCount} notifications older than 30 days.");
         } else {
             $this->info('No old notifications found to delete.');
             Log::info('No old notifications found to delete.');

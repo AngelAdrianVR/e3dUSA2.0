@@ -239,8 +239,8 @@
                                         </div>
                                         <TextInput label="Nombre del contacto*" v-model="item.contact.name" type="text" :error="form.errors[`contacts.${item.index}.name`]" />
                                         <TextInput label="Cargo" v-model="item.contact.charge" type="text" :error="form.errors[`contacts.${item.index}.charge`]" />
-                                        <TextInput label="Teléfono" v-model="item.contact.phone" type="text" :error="form.errors[`contacts.${item.index}.phone`]" helpContent="Teléfono y correo obligatorios" />
-                                        <TextInput :id="`contact-email-${item.index}`" label="Email" v-model="item.contact.email" type="email" :error="form.errors[`contacts.${item.index}.email`]" @blur="validateContactEmail(item.index)" />
+                                        <TextInput label="Teléfono*" v-model="item.contact.phone" type="text" :error="form.errors[`contacts.${item.index}.phone`]" helpContent="Teléfono y correo obligatorios" />
+                                        <TextInput :id="`contact-email-${item.index}`" label="Email*" v-model="item.contact.email" type="email" :error="form.errors[`contacts.${item.index}.email`]" @blur="validateContactEmail(item.index)" />
 
                                         <div class="md:col-span-2 grid grid-cols-2 gap-x-5">
                                             <div>

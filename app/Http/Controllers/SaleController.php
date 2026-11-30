@@ -4,18 +4,27 @@ namespace App\Http\Controllers;
 
 use App\Models\Branch;
 use App\Models\BranchPriceHistory;
+use App\Models\InvoiceCancellationRequest;
 use App\Models\NewProductProposal;
 use App\Models\Product;
 use App\Models\Quote;
 use App\Models\QuoteProduct;
 use App\Models\Sale;
+use App\Models\SaleInvoiceDocument;
 use App\Models\SampleTracking;
+use App\Models\Shipment;
+use App\Models\Setting;
 use App\Models\StockMovement;
 use App\Models\Storage;
+use App\Models\User;
+use App\Notifications\BillingNotification;
 use App\Notifications\SaleAuthorizedNotification;
+use App\Notifications\SaleBillingUpdateNotification;
 use App\Services\BranchGroupService;
 use App\Services\MuestraProductService;
 use App\Services\SaleStockService;
+use App\Services\SaleTestigoService;
+use App\Services\SaleTimelineService;
 use App\Services\ShippingRateSuggestionService;
 use App\Traits\RecordsAuthorizationAudit;
 use Illuminate\Http\Request;
@@ -26,11 +35,21 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Spatie\MediaLibrary\MediaCollections\Models\Media;
 use App\Jobs\CheckLowStockAndNotifyJob; // AGREGADO: Job para revisar stock y notificar si está por debajo del minimo permitido
 
 class SaleController extends Controller
 {
     use RecordsAuthorizationAudit;
+
+    private const DOWNLOADABLE_MEDIA_COLLECTIONS = [
+        'production_testigo_product',
+        'production_testigo_packaging',
+        'production_testigo_folio',
+        'shipment-evidence',
+        'shipment-received-evidence',
+        'pre_invoice_review_evidence',
+    ];
 
     public function __construct(
         private BranchGroupService $branchGroups,
@@ -81,9 +100,16 @@ class SaleController extends Controller
                         'quote:id,root_quote_id', // Para obtener el root_quote_id de la cotización padre
                         'productExchanges.returnedProduct:id,name',
                         'productExchanges.newProduct:id,name',
-                        'shipments:id,sale_id,status,shipping_company,tracking_guide,promise_date'
+                        // Datos del checklist de avance: testigos/OCE, facturas y producción.
+                        'media',
+                        'invoiceDocuments',
+                        'productions.tasks',
+                        'shipments' => function ($shipmentQuery) {
+                            $shipmentQuery->select('id', 'sale_id', 'status', 'shipping_company', 'tracking_guide', 'promise_date')
+                                ->with('media');
+                        },
                     ])
-                    ->select('id', 'currency', 'branch_id', 'quote_id', 'user_id', 'invoice_id', 'type', 'status', 'total_amount', 'created_at', 'is_high_priority', 'authorized_user_name', 'authorized_at', 'pre_invoice_folio', 'stamped_invoice_folio', 'billing_status', 'promise_date')
+                    ->select('id', 'currency', 'branch_id', 'quote_id', 'user_id', 'invoice_id', 'type', 'status', 'oce_status', 'total_amount', 'created_at', 'is_high_priority', 'authorized_user_name', 'authorized_at', 'pre_invoice_folio', 'stamped_invoice_folio', 'billing_status', 'promise_date')
                     ->latest() 
                     ->paginate(15) 
                     ->withQueryString();
@@ -120,12 +146,15 @@ class SaleController extends Controller
 
         // Seguimiento de muestra vinculado (para órdenes de tipo muestra/regalo: MUE-xxxx)
         $sampleTrackingBySale = SampleTracking::whereIn('sale_id', $sales->pluck('id'))
-            ->select('id', 'sale_id')
+            ->select('id', 'sale_id', 'status', 'will_be_returned')
             ->get()
             ->keyBy('sale_id');
 
         $sales->each(function ($sale) use ($sampleTrackingBySale) {
-            $sale->sample_tracking_id = $sampleTrackingBySale->get($sale->id)?->id;
+            $tracking = $sampleTrackingBySale->get($sale->id);
+            $sale->sample_tracking_id = $tracking?->id;
+            $sale->sample_tracking_status = $tracking?->status;
+            $sale->sample_tracking_will_be_returned = $tracking?->will_be_returned;
         });
         
         return Inertia::render('Sale/Index', [
@@ -361,10 +390,20 @@ class SaleController extends Controller
         $isMuestraType = $type === 'muestra';
         $isSaleType = $isVentaType || $isMuestraType;
 
+        if (
+            $request->hasFile('oce_media')
+            && in_array($request->input('oce_status'), ['EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'], true)
+        ) {
+            $request->merge(['oce_status' => 'OC CARGADO']);
+        }
+
         $rules = [
             'type' => ['required', Rule::in(['venta', 'stock', 'muestra'])],
             'oce_name' => 'nullable|string|max:255|unique:sales,oce_name',
+            'oce_status' => ['nullable', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])],
             'notes' => 'nullable|string',
+            'invoice_footer' => 'nullable|string',
+            'invoice_observations' => 'nullable|string',
             'currency' => 'nullable|string',
             'is_high_priority' => 'required|boolean',
             'has_low_price' => 'boolean', // NUEVO CAMPO
@@ -397,6 +436,19 @@ class SaleController extends Controller
             if ($isMuestraType) {
                 $rules['sample_tracking_id'] = ['nullable', 'exists:sample_trackings,id'];
             }
+
+            // El estatus de OCE solo aplica cuando aún no se tiene el archivo de la OC:
+            // al subirlo, el estatus deja de mostrarse y no es obligatorio.
+            $hasOceFile = $request->hasFile('oce_media');
+
+            $oceStatuses = ['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'];
+            if ($hasOceFile) {
+                $oceStatuses[] = 'OC CARGADO';
+            }
+
+            $rules['oce_status'] = $isVentaType && ! $hasOceFile
+                ? ['required', Rule::in($oceStatuses)]
+                : ['nullable', Rule::in($oceStatuses)];
 
             $rules['shipments'] = ['required', 'array', 'min:1'];
             $rules['shipments.*.promise_date'] = ['nullable', 'date'];
@@ -459,7 +511,10 @@ class SaleController extends Controller
                 // En 'muestra' no aplican precios bajos ni costo de herramental.
                 'has_low_price' => $isMuestraType ? false : ($validated['has_low_price'] ?? false),
                 'oce_name' => $validated['oce_name'] ?? null,
+                'oce_status' => $isMuestraType ? null : (($validated['oce_status'] ?? null) ?: null),
                 'notes' => $validated['notes'] ?? null,
+                'invoice_footer' => $validated['invoice_footer'] ?? null,
+                'invoice_observations' => $validated['invoice_observations'] ?? null,
                 'currency' => $validated['currency'] ?? null,
                 'is_high_priority' => $validated['is_high_priority'],
                 'tooling_cost' => $isMuestraType ? null : ($validated['tooling_cost'] ?? null),
@@ -556,7 +611,8 @@ class SaleController extends Controller
             // --- 7. MANEJAR ARCHIVOS ADJUNTOS ---
             if ($request->hasFile('oce_media')) {
                 $sale->addMultipleMediaFromRequest(['oce_media'])->each(function ($fileAdder) {
-                    $fileAdder->toMediaCollection('oce_media');
+                    $fileAdder->withCustomProperties($this->uploaderProperties())
+                        ->toMediaCollection('oce_media');
                 });
             }
 
@@ -595,6 +651,8 @@ class SaleController extends Controller
             'branch:id,name,rfc,business_name,address,post_code,status,parent_branch_id',
             'branch.parent:id,name,rfc,business_name',
             'media',
+            'invoiceDocuments',
+            'cancellationRequests.media',
             'user:id,name',
             'productions.tasks', 
             'saleProducts.product.media',
@@ -650,6 +708,101 @@ class SaleController extends Controller
             'suggestedShippingRates' => (new ShippingRateSuggestionService())->forSale($sale),
             'linkedSampleTracking' => SampleTracking::where('sale_id', $sale->id)->select('id', 'name', 'status', 'will_be_returned')->first(),
         ]);
+    }
+
+    /**
+     * Historial de acciones de la orden (producción, facturación, envíos, archivos).
+     */
+    public function timeline(Sale $sale, SaleTimelineService $timeline)
+    {
+        return response()->json([
+            'events' => $timeline->forSale($sale),
+        ]);
+    }
+
+    /**
+     * Sube o reemplaza un testigo de producción desde los detalles de la orden.
+     */
+    public function storeTestigo(Request $request, Sale $sale, SaleTestigoService $testigos)
+    {
+        abort_unless(
+            $this->canManageSaleTestigos($sale, $request->user()),
+            403,
+            'No tienes permiso para subir testigos de esta orden.'
+        );
+
+        $validated = $request->validate([
+            'testigo_type' => ['required', Rule::in(array_keys(SaleTestigoService::COLLECTIONS))],
+            'image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ]);
+
+        $testigos->store($sale, $validated['testigo_type'], $request->file('image'), $request->user());
+
+        return back()->with('success', 'Testigo de producción guardado correctamente.');
+    }
+
+    /**
+     * Elimina un testigo de producción desde los detalles de la orden.
+     */
+    public function destroyTestigo(Request $request, Sale $sale, int $media, SaleTestigoService $testigos)
+    {
+        abort_unless(
+            $this->canManageSaleTestigos($sale, $request->user()),
+            403,
+            'No tienes permiso para eliminar testigos de esta orden.'
+        );
+
+        $testigos->destroy($sale, $media);
+
+        return back()->with('success', 'Testigo de producción eliminado correctamente.');
+    }
+
+    /**
+     * Descarga una evidencia o testigo asociado a la orden.
+     */
+    public function downloadMedia(Sale $sale, int $media)
+    {
+        $shipmentIds = $sale->shipments()->pluck('id');
+
+        $mediaItem = Media::query()
+            ->whereKey($media)
+            ->where(function ($query) use ($sale, $shipmentIds) {
+                $query->where(function ($q) use ($sale) {
+                    $q->where('model_type', Sale::class)->where('model_id', $sale->id);
+                })->orWhere(function ($q) use ($shipmentIds) {
+                    $q->where('model_type', Shipment::class)->whereIn('model_id', $shipmentIds);
+                });
+            })
+            ->firstOrFail();
+
+        abort_unless(
+            in_array($mediaItem->collection_name, self::DOWNLOADABLE_MEDIA_COLLECTIONS, true),
+            404
+        );
+
+        $path = $mediaItem->getPath();
+
+        abort_unless($path && is_file($path), 404, 'El archivo no está disponible.');
+
+        return response()->download($path, $mediaItem->file_name);
+    }
+
+    private function canManageSaleTestigos(Sale $sale, ?User $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        if ((int) $sale->user_id === (int) $user->id) {
+            return true;
+        }
+
+        if ($user->permissions->contains('name', 'Editar ordenes de venta')
+            || $user->permissions->contains('name', 'Ver todas las ventas')) {
+            return true;
+        }
+
+        return $user->hasAnyRole(['Jefe de producción', 'Super Administrador', 'Samuel', 'Asistente de director']);
     }
 
     public function edit(Sale $sale)
@@ -712,9 +865,20 @@ class SaleController extends Controller
         $isMuestraType = $sale->type === 'muestra';
         $isSaleType = $isVentaType || $isMuestraType;
 
+        $hasOceFile = $request->hasFile('oce_media') || $sale->getMedia('oce_media')->isNotEmpty();
+        if (
+            $hasOceFile
+            && in_array($request->input('oce_status'), ['EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'], true)
+        ) {
+            $request->merge(['oce_status' => 'OC CARGADO']);
+        }
+
         $rules = [
             'oce_name' => 'nullable|string|max:255|unique:sales,oce_name,' . $sale->id,
+            'oce_status' => ['nullable', Rule::in(['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'])],
             'notes' => 'nullable|string',
+            'invoice_footer' => 'nullable|string',
+            'invoice_observations' => 'nullable|string',
             'currency' => 'nullable|string',
             'is_high_priority' => 'required|boolean',
             'has_low_price' => 'boolean',
@@ -743,6 +907,16 @@ class SaleController extends Controller
             
             // En 'venta' el precio es obligatorio; en 'muestra' es opcional (la empresa puede absorber el costo).
             $rules['products.*.price'] = $isVentaType ? ['required', 'numeric', 'min:0'] : ['nullable', 'numeric', 'min:0'];
+
+            // El estatus de OCE solo aplica cuando la orden aún no tiene archivo de OC.
+            $oceStatuses = ['NO MANEJA OC', 'EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'];
+            if ($hasOceFile) {
+                $oceStatuses[] = 'OC CARGADO';
+            }
+
+            $rules['oce_status'] = $isVentaType && ! $hasOceFile
+                ? ['required', Rule::in($oceStatuses)]
+                : ['nullable', Rule::in($oceStatuses)];
 
             // Reglas para envíos
             $rules['shipments'] = ['required', 'array', 'min:1'];
@@ -795,7 +969,10 @@ class SaleController extends Controller
             // --- 4. ACTUALIZAR LA ORDEN ---
             $updateData = [
                 'oce_name' => $validated['oce_name'] ?? null,
+                'oce_status' => ($validated['oce_status'] ?? null) ?: null,
                 'notes' => $validated['notes'] ?? null,
+                'invoice_footer' => $validated['invoice_footer'] ?? null,
+                'invoice_observations' => $validated['invoice_observations'] ?? null,
                 'currency' => $validated['currency'] ?? null,
                 'is_high_priority' => $validated['is_high_priority'],
                 // En 'muestra' no aplican precios bajos ni costo de herramental.
@@ -907,7 +1084,8 @@ class SaleController extends Controller
             // --- 8. MANEJAR ARCHIVOS ADJUNTOS ---
             if ($request->hasFile('oce_media')) {
                 $sale->addMultipleMediaFromRequest(['oce_media'])->each(function ($fileAdder) {
-                    $fileAdder->toMediaCollection('oce_media');
+                    $fileAdder->withCustomProperties($this->uploaderProperties())
+                        ->toMediaCollection('oce_media');
                 });
             }
 
@@ -968,11 +1146,22 @@ class SaleController extends Controller
         }
 
         $sale->addMultipleMediaFromRequest(['oce_media'])->each(function ($fileAdder) {
-            $fileAdder->toMediaCollection('oce_media');
+            $fileAdder->withCustomProperties($this->uploaderProperties())
+                ->toMediaCollection('oce_media');
         });
 
+        $saleUpdates = [];
+
         if ($request->filled('oce_name')) {
-            $sale->update(['oce_name' => $request->oce_name]);
+            $saleUpdates['oce_name'] = $request->oce_name;
+        }
+
+        if (in_array($sale->oce_status, ['EN ESPERA DE OC', 'ENTREGA OC VS FACTURA'], true)) {
+            $saleUpdates['oce_status'] = 'OC CARGADO';
+        }
+
+        if ($saleUpdates) {
+            $sale->update($saleUpdates);
         }
 
         Log::info("Archivos de OCE adjuntados a la órden #{$sale->id} por el usuario " . auth()->id());
@@ -981,7 +1170,7 @@ class SaleController extends Controller
     }
 
     /**
-     * Adjunta uno o varios PDF / XML de factura a la orden.
+     * Adjunta uno o varios PDF / XML de factura o de pre-factura a la orden.
      * Solo el personal con el permiso "Crear facturas" puede subirlos.
      */
     public function uploadInvoiceMedia(Request $request, Sale $sale)
@@ -990,20 +1179,44 @@ class SaleController extends Controller
 
         abort_unless($user->hasPermissionTo('Crear facturas'), 403, 'Solo el personal encargado de facturas puede subir estos archivos.');
 
+        $invoiceKind = $request->input('invoice_kind') === 'pre_invoice' ? 'pre_invoice' : 'invoice';
+
+        // Cada archivo se vincula al folio (documento) seleccionado por el usuario.
+        $document = null;
+        if ($request->filled('document_id')) {
+            $document = $sale->invoiceDocuments()
+                ->whereKey($request->input('document_id'))
+                ->where('type', $invoiceKind)
+                ->first();
+
+            abort_unless($document, 422, 'El folio seleccionado no pertenece a esta orden.');
+        }
+
+        $customProperties = array_merge(
+            $document ? ['folio' => $document->folio, 'document_type' => $invoiceKind] : [],
+            $this->uploaderProperties()
+        );
+
         // Se normalizan los archivos a arreglos para aceptar tanto una selección
         // múltiple como la subida de un solo archivo.
         $toFilesArray = fn ($files) => is_array($files) ? array_values(array_filter($files)) : ($files ? [$files] : []);
 
-        $pdfFiles = $toFilesArray($request->file('invoice_pdf'));
-        $xmlFiles = $toFilesArray($request->file('invoice_xml'));
+        $pdfFiles = $toFilesArray($request->file($invoiceKind === 'pre_invoice' ? 'pre_invoice_pdf' : 'invoice_pdf'));
+        $xmlFiles = $toFilesArray($request->file($invoiceKind === 'pre_invoice' ? 'pre_invoice_xml' : 'invoice_xml'));
+
+        $collections = $invoiceKind === 'pre_invoice'
+            ? ['pre_invoice_pdf' => $pdfFiles, 'pre_invoice_xml' => $xmlFiles]
+            : ['invoice_pdf' => $pdfFiles, 'invoice_xml' => $xmlFiles];
+
+        $prefix = $invoiceKind === 'pre_invoice' ? 'pre_invoice_' : 'invoice_';
 
         Validator::make(
-            ['invoice_pdf' => $pdfFiles, 'invoice_xml' => $xmlFiles],
+            [$prefix . 'pdf' => $pdfFiles, $prefix . 'xml' => $xmlFiles],
             [
-                'invoice_pdf' => ['array'],
-                'invoice_pdf.*' => ['file', 'mimes:pdf', 'max:10240'],
-                'invoice_xml' => ['array'],
-                'invoice_xml.*' => ['file', 'mimes:xml,txt', 'max:10240'],
+                $prefix . 'pdf' => ['array'],
+                $prefix . 'pdf.*' => ['file', 'mimes:pdf', 'max:10240'],
+                $prefix . 'xml' => ['array'],
+                $prefix . 'xml.*' => ['file', 'mimes:xml,txt', 'max:10240'],
             ]
         )->validate();
 
@@ -1013,10 +1226,107 @@ class SaleController extends Controller
             ]);
         }
 
-        foreach (['invoice_pdf' => $pdfFiles, 'invoice_xml' => $xmlFiles] as $collection => $files) {
-            foreach ($files as $file) {
-                $sale->addMedia($file)->toMediaCollection($collection);
+        // La carga de varios archivos por folio se puede deshabilitar desde Configuraciones.
+        if (!Setting::getBool(Setting::ALLOW_MULTIPLE_INVOICE_FILES, true)) {
+            $documentFolio = $document?->folio;
+
+            foreach ($collections as $collection => $files) {
+                if (count($files) > 1) {
+                    return back()->withErrors([
+                        'invoice_files' => 'Solo se permite un archivo por folio. Activa la carga de múltiples archivos en Configuraciones para subir varios.',
+                    ]);
+                }
+
+                if (count($files) === 1) {
+                    $alreadyUploaded = $sale->media()
+                        ->where('collection_name', $collection)
+                        ->get()
+                        ->contains(fn ($media) => ($media->custom_properties['folio'] ?? null) === $documentFolio);
+
+                    if ($alreadyUploaded) {
+                        return back()->withErrors([
+                            'invoice_files' => 'Este folio ya tiene un archivo de ese tipo. Elimínalo antes de subir otro.',
+                        ]);
+                    }
+                }
             }
+        }
+
+        foreach ($collections as $collection => $files) {
+            foreach ($files as $file) {
+                $sale->addMedia($file)
+                    ->withCustomProperties($customProperties)
+                    ->toMediaCollection($collection);
+            }
+        }
+
+        $folio = ($sale->type === 'muestra' ? 'OM-' : 'OV-') . $sale->id;
+        $documentFolio = $document?->folio;
+
+        // Tipos de archivo realmente subidos, para indicarlo en la notificación.
+        $uploadedTypes = array_values(array_filter([
+            $pdfFiles ? 'PDF' : null,
+            $xmlFiles ? 'XML' : null,
+        ]));
+        $uploadedLabel = implode(' y ', $uploadedTypes);
+
+        if ($invoiceKind === 'pre_invoice') {
+            $previousStatus = $document?->status;
+
+            if ($document) {
+                // Una pre-factura nueva reinicia la revisión de ese folio.
+                $document->update([
+                    'status' => null,
+                    'review_reason' => null,
+                    'reviewed_at' => null,
+                    'reviewed_by_name' => null,
+                    'stamping_requested_at' => null,
+                    'stamping_requested_by_name' => null,
+                ]);
+                $sale->clearInvoiceDocumentEvidence($document->folio);
+            } else {
+                // Compatibilidad con archivos sin folio asignado.
+                $resetData = [
+                    'pre_invoice_status' => null,
+                    'pre_invoice_review_reason' => null,
+                    'pre_invoice_reviewed_at' => null,
+                    'pre_invoice_reviewed_by_name' => null,
+                    'stamping_requested_at' => null,
+                    'stamping_requested_by_name' => null,
+                ];
+
+                if ($sale->billing_status === 'Pendiente Timbrado') {
+                    $resetData['billing_status'] = 'Pre-facturada';
+                }
+
+                $sale->update($resetData);
+                $sale->clearMediaCollection('pre_invoice_review_evidence');
+            }
+
+            if ($sale->user && (int) $sale->user->id !== (int) $user->id) {
+                $reference = $documentFolio ? "la pre-factura {$documentFolio} de la {$folio}" : "la pre-factura de la {$folio}";
+
+                // Cuando la pre-factura se corrige tras una solicitud de cambios se le
+                // pide al vendedor revisarla y marcarla como aceptada.
+                $message = $previousStatus === SaleInvoiceDocument::STATUS_CHANGES_REQUESTED
+                    ? "Se actualizó {$reference} con los cambios solicitados (archivo {$uploadedLabel}). Revísala y, si todo está correcto, márcala como aceptada."
+                    : "Se subió o actualizó {$reference} (archivo {$uploadedLabel}). Revísala y compártela con el cliente.";
+
+                $sale->user->notify(new SaleBillingUpdateNotification($sale, $message));
+            }
+
+            Log::info("Pre-factura adjuntada a la órden #{$sale->id} por el usuario {$user->id}");
+
+            return back()->with('success', 'Archivo(s) de pre-factura adjuntados correctamente.');
+        }
+
+        if ($sale->user && (int) $sale->user->id !== (int) $user->id) {
+            $reference = $documentFolio ? "la factura {$documentFolio} de la {$folio}" : "la factura timbrada de la {$folio}";
+
+            $sale->user->notify(new SaleBillingUpdateNotification(
+                $sale,
+                "Ya está disponible {$reference} (archivo {$uploadedLabel}) para su descarga."
+            ));
         }
 
         Log::info("Archivos de factura adjuntados a la órden #{$sale->id} por el usuario {$user->id}");
@@ -1025,7 +1335,7 @@ class SaleController extends Controller
     }
 
     /**
-     * Elimina un archivo (PDF o XML) de las facturas adjuntas a la orden.
+     * Elimina un archivo (PDF o XML) de las facturas o pre-facturas adjuntas a la orden.
      */
     public function destroyInvoiceMedia(Sale $sale, int $media)
     {
@@ -1033,24 +1343,24 @@ class SaleController extends Controller
 
         $invoiceMedia = $sale->media()
             ->whereKey($media)
-            ->whereIn('collection_name', ['invoice_pdf', 'invoice_xml'])
+            ->whereIn('collection_name', ['invoice_pdf', 'invoice_xml', 'pre_invoice_pdf', 'pre_invoice_xml'])
             ->firstOrFail();
 
         $invoiceMedia->delete();
 
         Log::info("Archivo de factura #{$media} eliminado de la órden #{$sale->id} por el usuario " . Auth::id());
 
-        return back()->with('success', 'Archivo de factura eliminado correctamente.');
+        return back()->with('success', 'Archivo eliminado correctamente.');
     }
 
     /**
-     * Descarga un archivo (PDF o XML) de las facturas adjuntas a la orden.
+     * Descarga un archivo (PDF o XML) de las facturas o pre-facturas adjuntas a la orden.
      */
     public function downloadInvoiceFile(Sale $sale, int $media)
     {
         $invoiceMedia = $sale->media()
             ->whereKey($media)
-            ->whereIn('collection_name', ['invoice_pdf', 'invoice_xml'])
+            ->whereIn('collection_name', ['invoice_pdf', 'invoice_xml', 'pre_invoice_pdf', 'pre_invoice_xml'])
             ->firstOrFail();
 
         $path = $invoiceMedia->getPath();
@@ -1058,6 +1368,224 @@ class SaleController extends Controller
         abort_unless($path && is_file($path), 404, 'El archivo no está disponible.');
 
         return response()->download($path, $invoiceMedia->file_name);
+    }
+
+    /**
+     * Registra la revisión de una pre-factura (documento por folio): aceptada,
+     * rechazada, cambios solicitados o solicitud de timbrado. El rechazo y la
+     * solicitud de cambios exigen motivo y evidencia fotográfica.
+     */
+    public function reviewInvoiceDocument(Request $request, Sale $sale, SaleInvoiceDocument $document)
+    {
+        $user = Auth::user();
+
+        // Las solicitudes las registra el vendedor dueño de la orden (o quien
+        // tenga permiso para editar órdenes de venta).
+        $canReview = (int) $sale->user_id === (int) $user->id
+            || $user->hasAnyPermission(['Editar ordenes de venta', 'Ver todas las ventas']);
+
+        abort_unless(
+            $canReview,
+            403,
+            'Solo el vendedor de la orden puede registrar la revisión de la pre-factura.'
+        );
+
+        abort_unless(
+            (int) $document->sale_id === (int) $sale->id && $document->type === SaleInvoiceDocument::TYPE_PRE_INVOICE,
+            404
+        );
+
+        if ($sale->hasUploadedStampedInvoiceFileFor($document)) {
+            return back()->withErrors([
+                'pre_invoice' => 'Esta pre-factura ya tiene su factura timbrada cargada; no es posible cambiar su revisión.',
+            ]);
+        }
+
+        if (! $sale->hasPreInvoiceFiles($document->folio)) {
+            return back()->withErrors([
+                'pre_invoice' => 'Aún no hay archivos de esta pre-factura para revisar.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'action' => ['required', Rule::in(['accept', 'request_changes', 'request_stamping'])],
+            'reason' => ['nullable', 'string', 'min:5', 'max:1000', 'required_if:action,request_changes'],
+            'evidence' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240', 'required_if:action,request_changes'],
+        ], [
+            'action.in' => 'Acción de revisión no válida.',
+            'reason.required_if' => 'Escribe la justificación de los cambios solicitados.',
+            'reason.min' => 'La justificación debe tener al menos 5 caracteres.',
+            'evidence.required_if' => 'Adjunta la evidencia fotográfica (captura de WhatsApp, correo, etc.).',
+            'evidence.image' => 'La evidencia debe ser una imagen.',
+            'evidence.mimes' => 'La evidencia debe ser una imagen JPG, PNG o WEBP.',
+            'evidence.max' => 'La evidencia no debe superar los 10 MB.',
+        ]);
+
+        $action = $validated['action'];
+
+        if ($action === 'request_stamping' && $document->status !== SaleInvoiceDocument::STATUS_ACCEPTED) {
+            return back()->withErrors([
+                'pre_invoice' => 'La pre-factura debe estar aceptada antes de solicitar el timbrado.',
+            ]);
+        }
+
+        $reviewer = $user->name ?? 'Vendedor';
+        $saleFolio = ($sale->type === 'muestra' ? 'OM-' : 'OV-') . $sale->id;
+        $documentFolio = $document->folio;
+        $reason = $validated['reason'] ?? null;
+
+        $updates = [
+            'reviewed_at' => now(),
+            'reviewed_by_name' => $reviewer,
+        ];
+
+        switch ($action) {
+            case 'accept':
+                $updates += [
+                    'status' => SaleInvoiceDocument::STATUS_ACCEPTED,
+                    'review_reason' => null,
+                    'stamping_requested_at' => null,
+                    'stamping_requested_by_name' => null,
+                ];
+                $message = "La pre-factura {$documentFolio} de la {$saleFolio} fue ACEPTADA por {$reviewer}.";
+                $successMessage = 'Pre-factura marcada como aceptada.';
+                break;
+
+            case 'request_changes':
+                $updates += [
+                    'status' => SaleInvoiceDocument::STATUS_CHANGES_REQUESTED,
+                    'review_reason' => $reason,
+                ];
+                $message = "Se solicitaron CAMBIOS a la pre-factura {$documentFolio} de la {$saleFolio} por {$reviewer}. Motivo: {$reason}";
+                $successMessage = 'Solicitud de cambios registrada.';
+                break;
+
+            default:
+                $updates += [
+                    'status' => SaleInvoiceDocument::STATUS_STAMPING_REQUESTED,
+                    'stamping_requested_at' => now(),
+                    'stamping_requested_by_name' => $reviewer,
+                ];
+                $sale->update(['billing_status' => 'Pendiente Timbrado']);
+                $message = "Se solicitó el TIMBRADO de la pre-factura {$documentFolio} de la {$saleFolio} por {$reviewer}.";
+                $successMessage = 'Solicitud de timbrado registrada.';
+                break;
+        }
+
+        $document->update($updates);
+
+        // La evidencia corresponde siempre a la última solicitud de cambios de este folio.
+        $sale->clearInvoiceDocumentEvidence($documentFolio);
+        if ($action === 'request_changes') {
+            $sale->addMediaFromRequest('evidence')
+                ->withCustomProperties(array_merge([
+                    'folio' => $documentFolio,
+                    'document_type' => SaleInvoiceDocument::TYPE_PRE_INVOICE,
+                ], $this->uploaderProperties()))
+                ->toMediaCollection('pre_invoice_review_evidence');
+        }
+
+        // Se notifica a todo el personal que puede ver la sección de facturación,
+        // excepto a quien registró la acción.
+        User::permission('Ver facturas')
+            ->get()
+            ->reject(fn ($notifiable) => (int) $notifiable->id === (int) $user->id)
+            ->each(fn ($notifiable) => $notifiable->notify(new BillingNotification($sale, $message)));
+
+        Log::info("Revisión de pre-factura {$documentFolio} ({$action}) registrada en la órden #{$sale->id} por el usuario {$user->id}");
+
+        return back()->with('success', $successMessage);
+    }
+
+    /**
+     * Registra la solicitud de cancelación de una factura timbrada. La captura
+     * el vendedor dueño de la orden con el motivo, la factura que la sustituye
+     * y la evidencia de que el cliente lo solicitó.
+     */
+    public function storeInvoiceCancellationRequest(Request $request, Sale $sale)
+    {
+        $user = Auth::user();
+
+        $canRequest = (int) $sale->user_id === (int) $user->id
+            || $user->hasAnyPermission(['Editar ordenes de venta', 'Ver todas las ventas']);
+
+        abort_unless(
+            $canRequest,
+            403,
+            'Solo el vendedor de la orden puede solicitar la cancelación de la factura.'
+        );
+
+        $validated = $request->validate([
+            'document_id' => ['required', 'integer'],
+            'cte' => ['required', 'string', 'max:255'],
+            // El folio de la factura sustituta se captura después en el modal de
+            // facturación, al completar la cancelación.
+            'replacement_folio' => ['nullable', 'string', 'max:255'],
+            'reason_code' => ['required', Rule::in(array_keys(InvoiceCancellationRequest::REASONS))],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'evidence' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+        ], [
+            'document_id.required' => 'Selecciona la factura que deseas cancelar.',
+            'cte.required' => 'Escribe el CTE.',
+            'reason_code.required' => 'Selecciona el motivo de la cancelación.',
+            'reason_code.in' => 'El motivo de la cancelación no es válido.',
+            'evidence.required' => 'Adjunta la evidencia fotográfica de la solicitud del cliente.',
+            'evidence.image' => 'La evidencia debe ser una imagen.',
+            'evidence.mimes' => 'La evidencia debe ser una imagen JPG, PNG o WEBP.',
+            'evidence.max' => 'La evidencia no debe superar los 10 MB.',
+        ]);
+
+        $document = $sale->invoiceDocuments()
+            ->whereKey($validated['document_id'])
+            ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+            ->first();
+
+        if (! $document) {
+            return back()->withErrors([
+                'document_id' => 'La factura seleccionada no pertenece a esta orden.',
+            ]);
+        }
+
+        $alreadyPending = $sale->cancellationRequests()
+            ->where('sale_invoice_document_id', $document->id)
+            ->where('status', InvoiceCancellationRequest::STATUS_PENDING)
+            ->exists();
+
+        if ($alreadyPending) {
+            return back()->withErrors([
+                'document_id' => 'Ya existe una solicitud de cancelación pendiente para esta factura.',
+            ]);
+        }
+
+        $cancellation = $sale->cancellationRequests()->create([
+            'sale_invoice_document_id' => $document->id,
+            'folio' => $document->folio,
+            'cte' => $validated['cte'],
+            'replacement_folio' => $validated['replacement_folio'] ?? null,
+            'reason_code' => $validated['reason_code'],
+            'notes' => $validated['notes'] ?? null,
+            'status' => InvoiceCancellationRequest::STATUS_PENDING,
+            'requested_by_id' => $user->id,
+            'requested_by_name' => $user->name,
+            'requested_at' => now(),
+        ]);
+
+        $cancellation->addMediaFromRequest('evidence')
+            ->withCustomProperties($this->uploaderProperties())
+            ->toMediaCollection('request_evidence');
+
+        $saleFolio = ($sale->type === 'muestra' ? 'OM-' : 'OV-') . $sale->id;
+        $message = "Se solicitó la CANCELACIÓN de la factura {$document->folio} de la {$saleFolio}. "
+            . "Motivo: {$cancellation->reason_label}.";
+
+        User::permission('Crear facturas')
+            ->get()
+            ->reject(fn ($notifiable) => (int) $notifiable->id === (int) $user->id)
+            ->each(fn ($notifiable) => $notifiable->notify(new BillingNotification($sale, $message)));
+
+        Log::info("Solicitud de cancelación de factura {$document->folio} registrada en la órden #{$sale->id} por el usuario {$user->id}");
+
+        return back()->with('success', 'Solicitud de cancelación de factura registrada correctamente.');
     }
 
     /**
@@ -1158,7 +1686,14 @@ class SaleController extends Controller
                 // Agregamos las relaciones necesarias para el tooltip de cambios
                 'productExchanges.returnedProduct:id,name',
                 'productExchanges.newProduct:id,name',
-                'shipments:id,sale_id,status,shipping_company,tracking_guide,promise_date'
+                // Datos del checklist de avance: testigos/OCE, facturas y producción.
+                'media',
+                'invoiceDocuments',
+                'productions.tasks',
+                'shipments' => function ($shipmentQuery) {
+                    $shipmentQuery->select('id', 'sale_id', 'status', 'shipping_company', 'tracking_guide', 'promise_date')
+                        ->with('media');
+                }
             ])
             ->latest()
             ->where(function ($q) use ($query) {
@@ -1171,7 +1706,7 @@ class SaleController extends Controller
                     $userquery->where('name', 'like', "%{$query}%");
                 });
             })
-            ->select('id', 'currency', 'branch_id', 'quote_id', 'user_id', 'type', 'status', 'total_amount', 'created_at', 'is_high_priority', 'authorized_user_name', 'authorized_at', 'pre_invoice_folio', 'stamped_invoice_folio', 'billing_status', 'promise_date')
+            ->select('id', 'currency', 'branch_id', 'quote_id', 'user_id', 'type', 'status', 'oce_status', 'total_amount', 'created_at', 'is_high_priority', 'authorized_user_name', 'authorized_at', 'pre_invoice_folio', 'stamped_invoice_folio', 'billing_status', 'promise_date')
             ->get();
 
         // Misma lógica del index: root_quote_id para mostrar, active version para enlazar
@@ -1204,12 +1739,15 @@ class SaleController extends Controller
 
         // Seguimiento de muestra vinculado (para órdenes de tipo muestra/regalo: MUE-xxxx)
         $sampleTrackingBySale = SampleTracking::whereIn('sale_id', $sales->pluck('id'))
-            ->select('id', 'sale_id')
+            ->select('id', 'sale_id', 'status', 'will_be_returned')
             ->get()
             ->keyBy('sale_id');
 
         $sales->each(function ($sale) use ($sampleTrackingBySale) {
-            $sale->sample_tracking_id = $sampleTrackingBySale->get($sale->id)?->id;
+            $tracking = $sampleTrackingBySale->get($sale->id);
+            $sale->sample_tracking_id = $tracking?->id;
+            $sale->sample_tracking_status = $tracking?->status;
+            $sale->sample_tracking_will_be_returned = $tracking?->will_be_returned;
         });
 
         return response()->json(['items' => $sales], 200);
@@ -1570,5 +2108,17 @@ class SaleController extends Controller
             Log::error("Error al clonar la orden {$sale->id}: " . $e->getMessage());
             return back()->withErrors(['error' => 'Ocurrió un error al clonar la orden: ' . $e->getMessage()]);
         }
+    }
+
+    /**
+     * Propiedades que identifican al usuario que subió un archivo. Se guardan en
+     * el media para poder mostrarlo en el historial de la orden.
+     */
+    private function uploaderProperties(): array
+    {
+        return [
+            'uploaded_by_id' => Auth::id(),
+            'uploaded_by_name' => Auth::user()?->name,
+        ];
     }
 }

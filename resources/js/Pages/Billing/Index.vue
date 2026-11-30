@@ -76,6 +76,70 @@
                     </div>
                 </div>
 
+                <!-- SECCIÓN: SOLICITUDES DE FACTURACIÓN (solo si hay pendientes) -->
+                <div v-if="billingRequests?.length" class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6 border border-gray-100 dark:border-gray-800 uppercase">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <h3 class="text-xl font-bold text-gray-700 dark:text-gray-300">
+                            <i class="fa-solid fa-triangle-exclamation text-amber-500 mr-2"></i>
+                           Ordenes de venta con solicitudes de facturación
+                           
+                        </h3>
+                        <el-tag size="small" type="warning" effect="plain">{{ billingRequests?.length }} pendiente(s)</el-tag>
+                    </div>
+
+                    <div v-if="billingRequests?.length" class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+                        <table class="w-full whitespace-nowrap text-xs uppercase">
+                            <thead class="bg-gray-50 dark:bg-slate-800">
+                                <tr class="text-left font-bold text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
+                                    <th class="py-3 px-2">OV</th>
+                                    <th class="py-3 px-2">Pre-factura</th>
+                                    <th class="py-3 px-2">Razón Social</th>
+                                    <th class="py-3 px-2">Estatus OV</th>
+                                    <th class="py-3 px-2 text-center">Solicitud</th>
+                                    <th class="py-3 px-2">Motivo</th>
+                                    <th class="py-3 px-2">Solicitado</th>
+                                    <th class="py-3 px-2">Vendedor</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                                <tr v-for="request in billingRequests" :key="request.id"
+                                    @click="openDetailsModal(request.sale)"
+                                    :class="request.request_type === 'cancellation'
+                                        ? 'bg-red-50/80 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/30 cursor-pointer transition-colors'
+                                        : 'hover:bg-amber-50/60 cursor-pointer dark:hover:bg-slate-800/50 transition-colors'">
+                                    <td class="px-2 py-3 font-semibold text-indigo-600 dark:text-indigo-400">
+                                        {{ request.sale?.type === 'muestra' ? 'OM-' : 'OV-' }}{{ request.sale?.id }}
+                                        <i v-if="request.request_type === 'cancellation'" class="fa-solid fa-file-circle-xmark text-red-500 ml-1"></i>
+                                    </td>
+                                    <td class="px-2 py-3 font-mono text-gray-700 dark:text-gray-300">
+                                        {{ request.folio }}
+                                    </td>
+                                    <td class="px-2 py-3 text-gray-700 dark:text-gray-300 font-medium">
+                                        {{ request.sale?.branch?.parent?.name || request.sale?.branch?.name || 'N/A' }}
+                                    </td>
+                                    <td class="px-2 py-3">
+                                        <el-tag size="small" :type="getGeneralStatusType(request.sale?.status)" effect="plain">{{ request.sale?.status }}</el-tag>
+                                    </td>
+                                    <td class="px-2 py-3 text-center">
+                                        <el-tag size="small" :type="request.request_type === 'cancellation' ? 'danger' : getPreInvoiceStatusType(request.status)">
+                                            {{ request.status }}
+                                        </el-tag>
+                                    </td>
+                                    <td class="px-2 py-3 max-w-[260px] truncate text-gray-600 dark:text-gray-400" :title="request.review_reason">
+                                        {{ request.review_reason || '-' }}
+                                    </td>
+                                    <td class="px-2 py-3 text-gray-600 dark:text-gray-400">
+                                        {{ formatDateTime(request.stamping_requested_at || request.reviewed_at || request.updated_at) }}
+                                    </td>
+                                    <td class="px-2 py-3 text-gray-600 dark:text-gray-400">
+                                        {{ request.sale?.user?.name || 'N/A' }}
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
                 <!-- Contenedor Principal (Tabla) -->
                 <div class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6 border border-gray-100 dark:border-gray-800">
                     
@@ -86,7 +150,7 @@
                         <div class="w-full md:w-1/3">
                             <el-input
                                 v-model="filters.search"
-                                placeholder="Buscar por ID de OV, Razón social o Sucursal..."
+                                placeholder="Buscar por folio (OV-5753), Razón social o Sucursal..."
                                 clearable
                                 @input="debouncedSearch"
                                 :prefix-icon="'Search'"
@@ -139,7 +203,7 @@
 
                     <!-- Tabla de OVs -->
                     <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-                        <table class="w-full whitespace-nowrap text-xs">
+                        <table class="w-full whitespace-nowrap text-xs uppercase">
                             <thead class="bg-gray-50 dark:bg-slate-800">
                                 <tr class="text-left font-bold text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
                                     <th class="py-3 px-2">OV</th>
@@ -188,7 +252,7 @@
                                         <span v-else class="text-gray-400 italic">-</span>
                                     </td>
                                 </tr>
-                                <tr v-if="salesForBilling.data.length === 0">
+                                <tr v-if="salesForBilling?.data?.length === 0">
                                     <td colspan="8" class="text-center py-10">
                                         <div class="flex flex-col items-center text-gray-400">
                                             <i class="fa-solid fa-inbox text-4xl mb-3"></i>
@@ -201,7 +265,7 @@
                     </div>
 
                     <!-- Paginación Simple -->
-                    <div class="mt-6 flex justify-end" v-if="salesForBilling.links && salesForBilling.data.length > 0">
+                    <div class="mt-6 flex justify-end" v-if="salesForBilling?.links && salesForBilling?.data?.length > 0">
                         <div class="flex gap-1 shadow-sm rounded-md">
                             <template v-for="(link, key) in salesForBilling.links" :key="key">
                                 <div v-if="link.url === null" class="px-3 py-1.5 text-xs text-gray-400 border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-slate-800" v-html="link.label" />
@@ -281,7 +345,10 @@ export default {
     props: {
         kpis: Object,
         salesForBilling: Object,
-        filtersProp: Object,
+        billingRequests: {
+            type: Array,
+            default: () => [],
+        },        filtersProp: Object,
     },
     data() {
         return {
@@ -337,12 +404,21 @@ export default {
             this.filters.search = '';
             this.syncUrl();
         },
-        openDetailsModal(sale) {
+        async openDetailsModal(sale) {
             this.selectedSale = sale;
             this.detailsModalVisible = true;
+
+            // Se consultan los datos actualizados para que las órdenes antiguas
+            // generen sus documentos de folio y muestren sus columnas de archivos.
+            try {
+                const { data } = await window.axios.get(route('billing.sale-details', sale.id));
+                this.selectedSale = data;
+            } catch (error) {
+                // Se conserva la orden cargada en la tabla si la consulta falla.
+            }
         },
         handleModalSaved() {
-            router.reload({ only: ['salesForBilling', 'kpis'] });
+            router.reload({ only: ['salesForBilling', 'kpis', 'billingRequests'] });
         },
         generateReport() {
             let url = route('billing.report', { type: this.reportForm.type });
@@ -368,6 +444,25 @@ export default {
                 'Pendiente Timbrado': 'danger', 'Timbrada': 'success',
             };
             return types[status] || 'info';
+        },
+        getPreInvoiceStatusType(status) {
+            const types = {
+                'Aceptada': 'success',
+                'Rechazada': 'danger',
+                'Cambios solicitados': 'warning',
+                'Timbrado solicitado': 'primary',
+            };
+            return types[status] || 'info';
+        },
+        formatDateTime(value) {
+            if (!value) return 'N/A';
+            return new Date(value).toLocaleString('es-MX', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+            });
         }
     }
 };

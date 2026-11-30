@@ -283,9 +283,15 @@ Route::put('quotes/{quote}/payment-terms-notice', [QuoteController::class, 'upda
 
 // ------- CRM(Ordenes de venta Routes)  ---------
 Route::resource('sales', SaleController::class)->middleware('auth');
+Route::get('sales/{sale}/timeline', [SaleController::class, 'timeline'])->middleware('auth')->name('sales.timeline');
+Route::post('sales/{sale}/testigos', [SaleController::class, 'storeTestigo'])->middleware('auth')->name('sales.testigos.store');
+Route::delete('sales/{sale}/testigos/{media}', [SaleController::class, 'destroyTestigo'])->middleware('auth')->name('sales.testigos.destroy');
+Route::get('sales/{sale}/media/{media}/download', [SaleController::class, 'downloadMedia'])->middleware('auth')->name('sales.media.download');
 Route::post('sales/{sale}/clone', [SaleController::class, 'clone'])->middleware('auth')->name('sales.clone');
 Route::post('sales/{sale}/oce-media', [SaleController::class, 'uploadOceMedia'])->middleware('auth')->name('sales.oce-media');
 Route::post('sales/{sale}/invoice-media', [SaleController::class, 'uploadInvoiceMedia'])->middleware('auth')->name('sales.invoice-media');
+Route::post('sales/{sale}/invoice-documents/{document}/review', [SaleController::class, 'reviewInvoiceDocument'])->middleware('auth')->name('sales.invoice-document-review');
+Route::post('sales/{sale}/invoice-cancellation-requests', [SaleController::class, 'storeInvoiceCancellationRequest'])->middleware('auth')->name('sales.invoice-cancellation-requests.store');
 Route::delete('sales/{sale}/invoice-media/{media}', [SaleController::class, 'destroyInvoiceMedia'])->middleware('auth')->name('sales.invoice-media.destroy');
 Route::get('sales/{sale}/invoice-files/{media}/download', [SaleController::class, 'downloadInvoiceFile'])->middleware('auth')->name('sales.invoice-files.download-file');
 Route::put('sales/authorize/{sale}', [SaleController::class, 'authorizeSale'])->middleware('auth')->name('sales.authorize');
@@ -332,6 +338,24 @@ Route::get('/billing-dashboard', [BillingDashboardController::class, 'index'])
 Route::put('/billing/{sale}/update-folios', [BillingDashboardController::class, 'updateFolios'])
     ->middleware(['auth'])
     ->name('billing.update-folios');
+Route::get('/billing/{sale}/details', [BillingDashboardController::class, 'details'])
+    ->middleware(['auth'])
+    ->name('billing.sale-details');
+Route::post('/billing/{sale}/invoice-documents', [BillingDashboardController::class, 'storeInvoiceDocument'])
+    ->middleware(['auth'])
+    ->name('billing.invoice-documents.store');
+Route::put('/billing/{sale}/invoice-documents/{document}', [BillingDashboardController::class, 'updateInvoiceDocument'])
+    ->middleware(['auth'])
+    ->name('billing.invoice-documents.update');
+Route::post('/billing/{sale}/invoice-media/{media}/assign', [BillingDashboardController::class, 'assignInvoiceMedia'])
+    ->middleware(['auth'])
+    ->name('billing.invoice-media.assign');
+Route::delete('/billing/{sale}/invoice-documents/{document}', [BillingDashboardController::class, 'destroyInvoiceDocument'])
+    ->middleware(['auth'])
+    ->name('billing.invoice-documents.destroy');
+Route::post('/billing/{sale}/invoice-cancellation-requests/{cancellationRequest}/complete', [BillingDashboardController::class, 'completeCancellationRequest'])
+    ->middleware(['auth'])
+    ->name('billing.invoice-cancellation-requests.complete');
 Route::get('/billing/report', [BillingDashboardController::class, 'report'])->name('billing.report');
 Route::get('/billing/invoice-template', [BillingDashboardController::class, 'invoiceTemplate'])
     ->middleware(['auth'])
@@ -342,6 +366,8 @@ Route::get('/billing/invoice-template', [BillingDashboardController::class, 'inv
 Route::resource('productions', ProductionController::class)->except('show')->middleware('auth');
 Route::get('/productions/{sale}', [ProductionController::class, 'show'])->middleware('auth')->name('productions.show');
 Route::put('/productions/{production}/update-status', [ProductionController::class, 'updateStatus'])->middleware('auth')->name('productions.updateStatus');
+Route::post('/productions/{sale}/testigos', [ProductionController::class, 'storeTestigo'])->middleware('auth')->name('productions.testigos.store');
+Route::delete('/productions/{sale}/testigos/{media}', [ProductionController::class, 'destroyTestigo'])->middleware('auth')->name('productions.testigos.destroy');
 Route::put('/productions/{sale}/estimated-finish', [ProductionController::class, 'updateEstimatedFinish'])->middleware('auth')->name('productions.updateEstimatedFinish');
 Route::get('productions/print/{sale}', [ProductionController::class, 'print'])->middleware('auth')->name('productions.print');
 
@@ -511,7 +537,11 @@ Route::resource('permissions', PermissionController::class)
     ->middleware(['auth', 'verified']);
 
 
-// ------- Configuraciones globales (solo Super Administrador) ---------
+// ------- Configuraciones globales (permiso "Ver configuraciones") ---------
+Route::get('/settings', [SettingController::class, 'index'])
+    ->middleware(['auth', 'verified'])
+    ->name('settings.index');
+
 Route::put('/settings/{key}', [SettingController::class, 'update'])
     ->middleware(['auth', 'verified'])
     ->name('settings.update');
@@ -692,6 +722,12 @@ Route::get('/cerrar-nominas', function () {
     Artisan::call('app:manage-weekly-payroll');
     return 'Comando ejecutado correctamente.';
 });
+
+Route::get('/clear-notifications', function () {
+    Artisan::call('notifications:clear-old');
+
+    return response(Artisan::output(), 200)->header('Content-Type', 'text/plain');
+})->name('notifications.clear-old');
 
 // Migra las autorizaciones antiguas (guardadas como "updated") al evento "authorized"
 // para que aparezcan en la pestaña de Autorizaciones del historial de acciones.
