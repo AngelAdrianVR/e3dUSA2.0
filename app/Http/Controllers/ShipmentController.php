@@ -7,7 +7,6 @@ use App\Models\Shipment;
 use App\Models\SaleProduct;
 use App\Models\SampleTracking;
 use App\Models\ShipmentProduct;
-use App\Models\StockMovement;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -216,61 +215,12 @@ class ShipmentController extends Controller
                 'sent_by' => $request->sent_by,
             ]);
 
-            // 2. Lógica para descontar stock en base a las cantidades que quedaron configuradas por Producción
-            $shipment->load('shipmentProducts.saleProduct.product.storages');
-
+            // 2. Limpieza: eliminamos las líneas de la parcialidad con cantidad cero.
+            // Marcar el envío como "Enviado" no descuenta inventario ni genera movimientos
+            // de stock; el descuento ya se realizó al crear la orden.
             foreach ($shipment->shipmentProducts as $shipmentProduct) {
-                // Usamos la cantidad actual configurada en el ShipmentProduct
-                $newQty = $shipmentProduct->quantity;
-
-                if ($newQty <= 0) {
+                if ($shipmentProduct->quantity <= 0) {
                     $shipmentProduct->delete();
-                    continue; 
-                }
-
-                // En las órdenes de muestra/regalo el stock ya se descontó al crear la orden:
-                // marcar el envío como enviado no mueve inventario.
-                if ($shipment->sale->type === 'muestra') {
-                    continue;
-                }
-
-                $product = $shipmentProduct->saleProduct->product;
-
-                if ($product) {
-                    $saleProduct = $shipmentProduct->saleProduct;
-                    
-                    // Este es el TOTAL que la orden debía producir.
-                    $maxToDeduct = $saleProduct->quantity_to_produce; 
-
-                    // Calcular cuánto de este producto EXACTO ya se ha descontado en envíos anteriores.
-                    $previouslyShipped = \App\Models\ShipmentProduct::where('sale_product_id', $saleProduct->id)
-                        ->whereHas('shipment', function($q) use ($shipment) {
-                            $q->where('status', 'Enviado')
-                              ->where('id', '!=', $shipment->id); 
-                        })->sum('quantity');
-
-                    // Cuánto nos queda permitido descontar del inventario general para esta orden
-                    $leftToDeduct = max(0, $maxToDeduct - $previouslyShipped);
-                    
-                    // Solo descontamos lo que trae la caja física o lo que nos queda por descontar.
-                    $quantityToDecrement = min($newQty, $leftToDeduct);
-
-                    if ($quantityToDecrement > 0) {
-                        $storage = $product->storages()->first();
-
-                        if ($storage) {
-                            $newQuantity = max(0, $storage->quantity - $quantityToDecrement);
-                            $storage->update(['quantity' => $newQuantity]);
-
-                            StockMovement::create([
-                                'product_id' => $product->id,
-                                'storage_id' => $storage->id,
-                                'quantity_change' => $quantityToDecrement,
-                                'type' => 'Salida',
-                                'notes' => 'Salida por envío (total/parcial) de OV-' . $shipment->sale_id
-                            ]);
-                        }
-                    }
                 }
             }
 
@@ -297,7 +247,7 @@ class ShipmentController extends Controller
             }
         });
 
-        return redirect()->back()->with('success', 'El envío ha sido marcado como "Enviado" y el stock ha sido calculado y actualizado correctamente.');
+        return redirect()->back()->with('success', 'El envío ha sido marcado como "Enviado" correctamente.');
     }
 
     public function destroy(Shipment $shipment)
