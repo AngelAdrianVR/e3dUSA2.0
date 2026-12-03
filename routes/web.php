@@ -148,6 +148,7 @@ Route::post('catalog-products/massive-obsolet', [ProductController::class, 'mass
 Route::post('catalog-products/detach-variants', [ProductController::class, 'detachVariants'])->middleware('auth')->name('catalog-products.detach-variants');
 Route::get('products-find-similar', [ProductController::class, 'findSimilar'])->middleware('auth')->name('catalog-products.find-similar');
 Route::post('products/{product}/stock-movement', [ProductController::class, 'handleStockMovement'])->middleware('auth')->name('products.stock-movement');
+Route::get('catalog-products/{catalog_product}/stock-movements', [ProductController::class, 'stockMovements'])->middleware('auth')->name('catalog-products.stock-movements');
 Route::post('products/{product}/stock-shortages/{stockShortage}/resolve', [ProductController::class, 'resolveStockShortage'])->middleware('auth')->name('products.stock-shortage.resolve');
 Route::post('products-fetch-products', [ProductController::class, 'fetchProducts'])->middleware('auth')->name('products.fetch-products');
 Route::post('catalog-products/QR-search-catalog-product', [ProductController::class, 'QRSearchCatalogProduct'])->middleware('auth')->name('catalog-products.QR-search-catalog-product');

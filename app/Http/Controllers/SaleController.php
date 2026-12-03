@@ -1924,7 +1924,7 @@ class SaleController extends Controller
                 if ($deducted > 0) {
                     $storage->decrement('quantity', $deducted);
 
-                    StockMovement::create([
+                    StockMovement::record([
                         'product_id' => $product->id,
                         'storage_id' => $storage->id,
                         'quantity_change' => $deducted,
@@ -1960,7 +1960,7 @@ class SaleController extends Controller
                 if ($storage) {
                     $storage->increment('quantity', $deducted);
 
-                    StockMovement::create([
+                    StockMovement::record([
                         'product_id' => $product->id,
                         'storage_id' => $storage->id,
                         'quantity_change' => $deducted,

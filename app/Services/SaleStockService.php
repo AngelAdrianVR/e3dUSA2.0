@@ -96,7 +96,7 @@ class SaleStockService
                 if ($takenFromStock > 0 && $storage) {
                     $storage->increment('quantity', $takenFromStock);
 
-                    StockMovement::create([
+                    StockMovement::record([
                         'product_id' => $product->id,
                         'storage_id' => $storage->id,
                         'quantity_change' => $takenFromStock,
@@ -122,7 +122,7 @@ class SaleStockService
                 if ($deducted > 0 && $componentStorage) {
                     $componentStorage->increment('quantity', $deducted);
 
-                    StockMovement::create([
+                    StockMovement::record([
                         'product_id' => $component->id,
                         'storage_id' => $componentStorage->id,
                         'quantity_change' => $deducted,
@@ -149,7 +149,7 @@ class SaleStockService
         if ($takenFromStock > 0 && $storage) {
             $storage->decrement('quantity', $takenFromStock);
 
-            StockMovement::create([
+            StockMovement::record([
                 'product_id' => $product->id,
                 'storage_id' => $storage->id,
                 'quantity_change' => $takenFromStock,
@@ -187,7 +187,7 @@ class SaleStockService
                     ? "Descuento de componentes para {$quantity} de {$product->name} (Orden #{$sale->id})"
                     : "Descuento de componentes para {$quantity} de {$product->name} para stock.";
 
-                StockMovement::create([
+                StockMovement::record([
                     'product_id' => $component->id,
                     'storage_id' => $componentStorage->id,
                     'quantity_change' => $discountQuantity,

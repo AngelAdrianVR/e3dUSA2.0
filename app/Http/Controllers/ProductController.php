@@ -20,6 +20,7 @@ use App\Exports\CatalogProductPricesExportPriceABC;
 use App\Models\Branch;
 use App\Models\SaleProduct;
 use App\Models\StockShortage;
+use App\Models\StockMovement;
 use App\Services\MuestraProductService;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -328,7 +329,7 @@ class ProductController extends Controller
             'brand',
             'productFamily',
             'storages.stockMovements' => function ($query) {
-                $query->latest()->limit(100); 
+                $query->orderByDesc('created_at')->orderByDesc('id')->limit(20);
             },
             'components.media',
             'components.storages', 
@@ -337,13 +338,60 @@ class ProductController extends Controller
             'variants.media', 
             'variants.priceHistory.branch',
             'variants.storages.stockMovements' => function ($query) {
-                $query->latest()->limit(100); 
+                $query->orderByDesc('created_at')->orderByDesc('id')->limit(20);
             },
         ]);
+
+        // Los movimientos históricos no guardaron la existencia antes/después: se reconstruye.
+        StockMovement::attachStockBalances(
+            $catalog_product->storages->flatMap(fn ($storage) => $storage->stockMovements)->merge(
+                $catalog_product->variants->flatMap(
+                    fn ($variant) => $variant->storages->flatMap(fn ($storage) => $storage->stockMovements)
+                )
+            )
+        );
 
         return Inertia::render('CatalogProduct/Show', [
             'product' => $catalog_product,
             'pending_shortages' => $this->pendingShortagesFor($catalog_product),
+        ]);
+    }
+
+    /**
+     * Historial paginado de movimientos de un almacén del producto (o de sus variantes),
+     * para cargar el historial del show por lotes.
+     */
+    public function stockMovements(Request $request, Product $catalog_product)
+    {
+        abort_unless($request->user()?->checkPermissionTo('Ver almacenes'), 403);
+
+        $validated = $request->validate([
+            'storage_id' => ['required', 'integer'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $catalog_product->load(['storages', 'variants.storages']);
+
+        $storage = collect([$catalog_product])
+            ->merge($catalog_product->variants)
+            ->flatMap(fn ($product) => $product->storages)
+            ->firstWhere('id', (int) $validated['storage_id']);
+
+        abort_if(!$storage, 404, 'El almacén no pertenece al producto.');
+
+        $movements = $storage->stockMovements()
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate(20);
+
+        StockMovement::attachStockBalances($movements->getCollection());
+
+        return response()->json([
+            'data' => $movements->items(),
+            'current_page' => $movements->currentPage(),
+            'last_page' => $movements->lastPage(),
+            'total' => $movements->total(),
+            'has_more' => $movements->hasMorePages(),
         ]);
     }
 
@@ -447,8 +495,9 @@ class ProductController extends Controller
 
                 $folio = $shortage->folio;
 
-                $storage->stockMovements()->create([
+                StockMovement::record([
                     'product_id' => $product->id,
+                    'storage_id' => $storage->id,
                     'quantity_change' => $toDeduct,
                     'type' => 'Salida',
                     'notes' => "Rebaja de piezas pendientes de {$folio} ({$shortage->saleProduct?->product?->name})",
@@ -789,8 +838,9 @@ class ProductController extends Controller
                 $storage->decrement('quantity', $quantityChange);
             }
 
-            $storage->stockMovements()->create([
+            StockMovement::record([
                 'product_id' => $product->id,
+                'storage_id' => $storage->id,
                 'quantity_change' => $quantityChange,
                 'type' => $validated['type'],
                 'notes' => $validated['notes'],

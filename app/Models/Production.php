@@ -74,7 +74,7 @@ class Production extends Model implements Auditable
             if (in_array($this->saleProduct->sale->type, ['stock', 'venta'])) {
                 $storage->increment('quantity', $goodUnits);
                 
-                StockMovement::create([
+                StockMovement::record([
                     'product_id' => $product->id,
                     'storage_id' => $storage->id,
                     'quantity_change' => $goodUnits,
@@ -101,7 +101,7 @@ class Production extends Model implements Auditable
                 if ($deductibleScrap > 0) {
                     $storage->decrement('quantity', $deductibleScrap);
                     
-                    StockMovement::create([
+                    StockMovement::record([
                         'product_id' => $product->id,
                         'storage_id' => $storage->id,
                         'quantity_change' => $deductibleScrap, // Negativo para salida

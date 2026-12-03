@@ -139,7 +139,7 @@ class ProductionTaskController extends Controller
                             $componentStorage->decrement('quantity', $discountQuantity);
 
                             // Registrar el movimiento de stock
-                            StockMovement::create([
+                            StockMovement::record([
                                 'product_id' => $component->id,
                                 'storage_id' => $componentStorage->id,
                                 'quantity_change' => $discountQuantity, // Usar negativo para salidas si así lo manejas, ajusta según tu lógica

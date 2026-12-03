@@ -374,13 +374,24 @@
                         
                         <!-- Tarjeta de movimientos de stock -->
                         <div class="bg-white dark:bg-slate-800/50 p-5 rounded-xl shadow-lg">
-                            <h2 class="font-bold text-lg mb-2 text-gray-800 dark:text-gray-200 border-b dark:border-slate-700 pb-2">
-                                Historial de Movimientos
-                            </h2>
-                            <div v-if="activeStorage?.stock_movements?.length" class="space-y-1 max-h-56 overflow-y-auto pr-2">
+                            <div class="flex items-start justify-between gap-3 mb-2 border-b dark:border-slate-700 pb-2">
+                                <h2 class="font-bold text-lg text-gray-800 dark:text-gray-200">
+                                    Historial de Movimientos
+                                </h2>
+                                <el-tooltip :content="expandedMovements ? 'Reducir el historial' : 'Mostrar el historial en grande'" placement="top">
+                                    <button type="button" @click="expandedMovements = !expandedMovements"
+                                        class="size-8 flex-shrink-0 flex items-center justify-center rounded-md text-gray-500 bg-gray-100 hover:bg-gray-200 dark:bg-slate-700 dark:text-gray-300 dark:hover:bg-slate-600 transition-colors">
+                                        <i class="fa-solid text-sm" :class="expandedMovements ? 'fa-compress' : 'fa-expand'"></i>
+                                    </button>
+                                </el-tooltip>
+                            </div>
+                            <div v-if="stockMovementsList.length"
+                                class="space-y-1 overflow-y-auto pr-2 transition-[max-height] duration-300"
+                                :class="expandedMovements ? 'max-h-[70vh]' : 'max-h-56'"
+                                @scroll="onStockMovementsScroll">
                                 <ul class="divide-y divide-gray-200 dark:divide-slate-700">
 
-                                    <li v-for="movement in activeStorage.stock_movements" :key="movement.id" class="py-3 flex items-center justify-between space-x-3">
+                                    <li v-for="movement in stockMovementsList" :key="movement.id" class="py-3 flex items-center justify-between space-x-3">
                                         
                                         <div class="flex items-center min-w-0">
                                             <div class="flex-shrink-0">
@@ -405,12 +416,29 @@
                                             :class="movement.type === 'Entrada' ? 'text-green-600 dark:text-green-500' : 'text-red-600 dark:text-red-500'">
                                                 {{ movement.type === 'Entrada' ? '+' : '-' }} {{ movement.quantity_change }} {{ activeProduct.measure_unit }}
                                             </p>
+                                            <p class="text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">
+                                                <span>{{ formatStockQuantity(movement.quantity_before) }}</span>
+                                                <i class="fa-solid fa-arrow-right-long mx-1 text-[9px] text-gray-400"></i>
+                                                <span class="font-semibold"
+                                                    :class="movement.type === 'Entrada' ? 'text-green-600 dark:text-green-500' : 'text-red-600 dark:text-red-500'">
+                                                    {{ formatStockQuantity(movement.quantity_after) }}
+                                                </span>
+                                                <span class="ml-0.5">{{ activeProduct.measure_unit }}</span>
+                                            </p>
                                             <p v-if="movement.notes" class="text-xs text-gray-500 dark:text-gray-400 italic truncate max-w-xs pr-1" :title="movement.notes">
                                                 {{ movement.notes }}
                                             </p>
                                         </div>
                                     </li>
                                 </ul>
+
+                                <div v-if="loadingStockMovements" class="py-3 text-center text-xs text-gray-500 dark:text-gray-400">
+                                    <i class="fa-solid fa-spinner fa-spin mr-1"></i> Cargando más movimientos...
+                                </div>
+                                <div v-else-if="stockMovementsList.length >= 20 && !stockMovementsHasMore"
+                                    class="py-3 text-center text-xs text-gray-400 dark:text-gray-500">
+                                    No hay más movimientos
+                                </div>
                             </div>
                             <div v-else class="text-center py-8">
                                 <p class="text-gray-500 dark:text-gray-400">No hay movimientos registrados.</p>
@@ -678,6 +706,13 @@ export default {
             // Adeudos (faltantes) de órdenes de venta pendientes de rebajar
             showShortageModal: false,
             resolvingShortageId: null,
+
+            // Historial de movimientos con carga por lotes
+            stockMovementsList: [],
+            stockMovementsPage: 1,
+            stockMovementsHasMore: false,
+            loadingStockMovements: false,
+            expandedMovements: false,
         };
     },
     computed: {
@@ -860,6 +895,49 @@ export default {
                 style: 'currency',
                 currency: 'MXN',
             });
+        },
+
+        formatStockQuantity(value) {
+            const number = Number(value ?? 0);
+            return `${number < 0 ? '−' : ''}${Math.abs(number).toLocaleString('es-MX', { maximumFractionDigits: 2 })}`;
+        },
+
+        resetStockMovements() {
+            const initial = this.activeStorage?.stock_movements ?? [];
+
+            this.stockMovementsList = [...initial];
+            this.stockMovementsPage = 1;
+            this.stockMovementsHasMore = initial.length >= 20;
+            this.loadingStockMovements = false;
+        },
+
+        onStockMovementsScroll(event) {
+            const container = event.target;
+
+            if (container.scrollTop + container.clientHeight >= container.scrollHeight - 40) {
+                this.loadMoreStockMovements();
+            }
+        },
+
+        async loadMoreStockMovements() {
+            if (this.loadingStockMovements || !this.stockMovementsHasMore || !this.activeStorage) return;
+
+            this.loadingStockMovements = true;
+
+            try {
+                const { data } = await axios.get(
+                    route('catalog-products.stock-movements', this.product.id),
+                    { params: { storage_id: this.activeStorage.id, page: this.stockMovementsPage + 1 } }
+                );
+
+                this.stockMovementsList = [...this.stockMovementsList, ...data.data];
+                this.stockMovementsPage = data.current_page;
+                this.stockMovementsHasMore = data.has_more;
+            } catch (error) {
+                ElMessage.error('No se pudieron cargar más movimientos');
+            } finally {
+                this.loadingStockMovements = false;
+            }
         },
 
         openEditPriceDialog() {
@@ -1047,7 +1125,18 @@ export default {
             this.selectedCatalogProduct = newId;
             this.currentImage = 0;
             this.selectedVariant = null; // Reiniciamos estado visual al cambiar
-        }
+        },
+        // Al cambiar de producto/variante o al recargarse las props del historial,
+        // se reinicia la lista con el primer lote que devuelve el servidor.
+        'activeStorage.id': {
+            immediate: true,
+            handler() {
+                this.resetStockMovements();
+            },
+        },
+        'activeStorage.stock_movements': function () {
+            this.resetStockMovements();
+        },
     }
 };
 </script>
