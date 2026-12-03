@@ -376,7 +376,7 @@ export default {
                 { type: 'data', label: 'Movimiento', title: 'Entrada por unidades buenas / Salida por merma', subtitle: 'Se registra en el historial de inventario del producto.', classes: 'bg-emerald-50 text-emerald-900 border-emerald-300' },
                 { type: 'decision', title: '¿Todas las producciones terminadas?', yes: 'OV pasa a Preparando Envío (OS: Stock Terminado).', no: 'OV permanece En Producción.' },
                 { type: 'process', label: 'Proceso', title: 'Envío: parcialidades y evidencias', subtitle: 'Etiquetas · evidencia de salida y de recibido · marcar como Enviado.', classes: 'bg-violet-50 text-violet-900 border-violet-300' },
-                { type: 'decision', title: '¿Todas las parcialidades enviadas?', yes: 'Salida por envío · OV pasa a Enviada (OM: Completado).', no: 'OV pasa a En Proceso mientras resta por enviar.' },
+                { type: 'decision', title: '¿Todas las parcialidades enviadas?', yes: 'OV pasa a Enviada (OM: Completado); marcar el envío no mueve inventario.', no: 'OV pasa a En Proceso mientras resta por enviar.' },
                 { type: 'process', label: 'Proceso', title: 'Postventa y cierre', subtitle: 'Cambios/devoluciones · reversión de stock · certificado de calidad.', classes: 'bg-rose-50 text-rose-900 border-rose-300' },
                 { type: 'terminator', label: 'Fin', title: 'Orden cerrada', subtitle: 'Con facturación y cobranza avanzando en paralelo.', classes: 'bg-slate-900 text-white border-slate-900' },
             ],
@@ -599,7 +599,7 @@ export default {
                         'Se administran las parcialidades: fecha promesa, paquetería, guía, cantidades y etiquetas de envío.',
                         'Se adjuntan evidencias: salida de mercancía (paquetería se la lleva) y recibido por el cliente (documento de paquetería).',
                         'Se marca la parcialidad como “Enviado” con fecha, quién la envía y notas (permiso “Marcar parcialidades como enviadas”).',
-                        'Se descuenta del inventario lo efectivamente enviado, considerando lo ya descontado en envíos anteriores.',
+                        'Marcar el envío como enviado no descuenta inventario ni genera movimientos de stock; el descuento se realiza al crear la orden.',
                         'Las evidencias son las mismas desde el detalle de la OV y desde el módulo de envíos.',
                     ],
                     decisions: [
@@ -609,9 +609,7 @@ export default {
                             no: 'La OV pasa a “En Proceso” mientras resta por enviar.',
                         },
                     ],
-                    movements: [
-                        { type: 'Salida', text: '“Salida por envío (total/parcial) de OV-…” por la cantidad enviada.' },
-                    ],
+                    movements: [],
                     notifications: [
                         'Notificaciones del seguimiento de muestra (OM) cuando pasa a Completado.',
                     ],

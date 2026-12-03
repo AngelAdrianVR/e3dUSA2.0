@@ -88,6 +88,12 @@
                                                 <i class="fa-solid fa-list-check text-[11px]"></i>
                                             </button>
                                         </el-tooltip>
+                                        <el-tooltip content="Imprimir orden" placement="top">
+                                            <button type="button" @click="printOrder(sale)"
+                                                class="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-900/40 dark:hover:text-indigo-300">
+                                                <i class="fa-solid fa-print text-[11px]"></i>
+                                            </button>
+                                        </el-tooltip>
                                         <el-tooltip content="Ver detalles" placement="top">
                                             <Link :href="route('productions.show', sale.id)"
                                                 class="flex h-7 w-7 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-900/40 dark:hover:text-emerald-300">
@@ -372,6 +378,12 @@
                                     <button type="button" @click="openTaskDialog(scope.row)"
                                         class="inline-flex items-center justify-center px-2.5 py-1.5 bg-sky-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-sky-700 transition">
                                         <i class="fa-solid fa-list-check"></i>
+                                    </button>
+                                </el-tooltip>
+                                <el-tooltip content="Imprimir orden" placement="top">
+                                    <button type="button" @click="printOrder(scope.row)"
+                                        class="inline-flex items-center justify-center px-2.5 py-1.5 bg-indigo-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700 transition">
+                                        <i class="fa-solid fa-print"></i>
                                     </button>
                                 </el-tooltip>
                                 <Link :href="route('productions.show', scope.row.id)" title="Ver detalles">
@@ -742,6 +754,9 @@ export default {
                 scrap_reason: this.finishTaskForm.scrap_reason,
                 scrap_items: scrapItemsToReport,
             });
+        },
+        printOrder(sale) {
+            window.open(route('productions.print', sale.id), '_blank');
         },
         confirmDelete(sale) {
             const saleIdentifier = sale.type === 'venta' ? `OV-${sale.id.toString().padStart(4, '0')}` : `OS-${sale.id.toString().padStart(4, '0')}`;

@@ -791,7 +791,7 @@ export default {
                 preserveScroll: true,
                 onSuccess: () => { 
                     this.dialogVisible = false; 
-                    ElMessage.success('Envío confirmado y stock actualizado exitosamente.');
+                    ElMessage.success('Envío confirmado exitosamente.');
                 },
                 onError: (errors) => { 
                     console.error('Error al actualizar el envío:', errors); 
