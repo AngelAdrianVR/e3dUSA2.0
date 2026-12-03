@@ -70,7 +70,7 @@ class ProductExchangeController extends Controller
                 $returnedStorage = $returnedProduct->storages()->firstOrCreate([], ['quantity' => 0]);
                 $returnedStorage->increment('quantity', $exchange->returned_quantity);
 
-                StockMovement::create([
+                StockMovement::record([
                     'product_id'      => $exchange->returned_product_id,
                     'storage_id'      => $returnedStorage->id,
                     'quantity_change' => $exchange->returned_quantity,
@@ -83,7 +83,7 @@ class ProductExchangeController extends Controller
                 $newStorage = $newProduct->storages()->firstOrCreate([], ['quantity' => 0]);
                 $newStorage->decrement('quantity', $exchange->new_quantity);
 
-                StockMovement::create([
+                StockMovement::record([
                     'product_id'      => $exchange->new_product_id,
                     'storage_id'      => $newStorage->id,
                     'quantity_change' => -($exchange->new_quantity),

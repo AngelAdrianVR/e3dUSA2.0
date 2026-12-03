@@ -45,7 +45,7 @@ class FavoredStockRequestController extends Controller
                 $storage->increment('quantity', $quantityToReceive);
 
                 // 4. Crear el movimiento de stock (la entrada real)
-                StockMovement::create([
+                StockMovement::record([
                     'product_id' => $product->id,
                     'storage_id' => $storage->id,
                     'quantity_change' => $quantityToReceive,

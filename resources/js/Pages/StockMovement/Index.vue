@@ -139,6 +139,23 @@
                                 </template>
                             </el-table-column>
 
+                            <el-table-column label="Stock antes / después" width="180" align="right">
+                                <template #default="scope">
+                                    <span v-if="scope.row.quantity_before !== null && scope.row.quantity_after !== null"
+                                        class="whitespace-nowrap">
+                                        <i v-if="scope.row.quantity_estimated" class="fa-solid fa-asterisk mr-1 text-[9px] text-amber-500"
+                                            title="Calculado a partir del historial: el movimiento es anterior al registro de existencias, por lo que podría no coincidir con la cantidad real."></i>
+                                        <span class="text-gray-500 dark:text-gray-400">{{ formatStock(scope.row.quantity_before) }}</span>
+                                        <i class="fa-solid fa-arrow-right-long mx-1 text-[10px] text-gray-400"></i>
+                                        <span :class="scope.row.type === 'Entrada' ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'"
+                                            class="font-semibold">
+                                            {{ formatStock(scope.row.quantity_after) }}
+                                        </span>
+                                    </span>
+                                    <span v-else class="text-gray-400">—</span>
+                                </template>
+                            </el-table-column>
+
                             <el-table-column label="Almacén" width="170">
                                 <template #default="scope">
                                     <span class="text-gray-600 dark:text-gray-400">{{ scope.row.storage?.location || '—' }}</span>
@@ -256,6 +273,10 @@ export default {
         formatQuantity(value) {
             return Math.abs(Number(value)).toLocaleString('es-MX', { maximumFractionDigits: 2 });
         },
+        formatStock(value) {
+            const number = Number(value ?? 0);
+            return `${number < 0 ? '−' : ''}${Math.abs(number).toLocaleString('es-MX', { maximumFractionDigits: 2 })}`;
+        },
         formatDateTime(value) {
             if (!value) return '—';
             return new Date(value).toLocaleString('es-MX', {
@@ -363,6 +384,22 @@ export default {
                 + `<p class="mt-1">El stock no puede ser negativo, por lo que se limitará a 0:</p>`
                 + `<ul class="mt-1 list-disc pl-5">${details}</ul></div>`;
         },
+        /**
+         * Aviso para los movimientos anteriores a las columnas de existencia antes/después:
+         * su stock se reconstruyó con el historial, así que la reversión puede no ser exacta.
+         */
+        estimatedStockHtml(rows) {
+            const estimated = rows.filter(row => row.quantity_estimated === true).length;
+
+            if (!estimated) return '';
+
+            const subject = estimated === 1
+                ? 'Este movimiento es anterior al registro de existencias y su stock antes/después es una estimación.'
+                : `${estimated} de los movimientos seleccionados son anteriores al registro de existencias y su stock antes/después es una estimación.`;
+
+            return `<p class="mt-3 text-xs text-amber-600"><i class="fa-solid fa-asterisk mr-1"></i>${subject} `
+                + `Si el ajuste original se limitó a 0, el stock resultante podría no coincidir con la existencia real.</p>`;
+        },
         showDeletionFeedback(page, successMessage) {
             const warning = page?.props?.flash?.warning;
 
@@ -388,7 +425,8 @@ export default {
 
             ElMessageBox.confirm(
                 `<p>Se eliminarán ${ids.length} ${ids.length === 1 ? 'movimiento' : 'movimientos'} (${breakdown}) y el stock se ajustará según su tipo: las entradas se restan y las salidas se devuelven. Esta acción no se puede deshacer.</p>`
-                    + this.stockWarningHtml(overflow),
+                    + this.stockWarningHtml(overflow)
+                    + this.estimatedStockHtml(this.selectedRows),
                 'Eliminar movimientos',
                 {
                     confirmButtonText: overflow.length ? 'Sí, eliminar y ajustar a 0' : 'Sí, eliminar',
@@ -428,7 +466,8 @@ export default {
 
             ElMessageBox.confirm(
                 `<p>${this.escapeHtml(detail)} Esta acción no se puede deshacer.</p>`
-                    + this.stockWarningHtml(overflow),
+                    + this.stockWarningHtml(overflow)
+                    + this.estimatedStockHtml([movement]),
                 'Eliminar movimiento',
                 {
                     confirmButtonText: overflow.length ? 'Sí, eliminar y ajustar a 0' : 'Sí, eliminar',

@@ -602,7 +602,7 @@ class RequisitionShipmentController extends Controller
             $storage = $product->storages()->firstOrCreate([], ['quantity' => 0]);
             $storage->increment('quantity', $quantity);
 
-            StockMovement::create([
+            StockMovement::record([
                 'product_id' => $product->id,
                 'storage_id' => $storage->id,
                 'quantity_change' => $quantity,

@@ -339,7 +339,7 @@
                             <div></div> <!-- Espaciador -->
 
                             <div v-if="form.type === 'venta' && !hasOceFile" class="col-span-full">
-                                <InputLabel value="Estatus de OCE*" />
+                                <InputLabel value="Estatus de OCE* (Dejar en blanco si adjuntas archivo)" />
                                 <el-select v-model="form.oce_status" placeholder="Selecciona el estatus" class="!w-full">
                                     <el-option label="NO MANEJA OC" value="NO MANEJA OC" />
                                     <el-option label="EN ESPERA DE OC" value="EN ESPERA DE OC" />

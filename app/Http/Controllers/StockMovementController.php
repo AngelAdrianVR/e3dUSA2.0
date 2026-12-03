@@ -70,6 +70,8 @@ class StockMovementController extends Controller
             ->paginate(50)
             ->withQueryString();
 
+        StockMovement::attachStockBalances($movements->getCollection());
+
         return Inertia::render('StockMovement/Index', [
             'movements' => $movements,
             'productsCount' => $productsCount,
