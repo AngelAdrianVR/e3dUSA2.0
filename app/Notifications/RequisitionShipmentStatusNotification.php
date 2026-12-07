@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\RequisitionShipment;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
@@ -39,6 +40,7 @@ class RequisitionShipmentStatusNotification extends Notification
             'url' => route('calendar.index', [], false) . '?tab=arrivals',
             'message' => "La entrega <b>{$this->shipment->display_name}</b> cambió a <b>{$this->shipment->status}</b> ({$folios}).{$date}",
             'icon' => 'fa-solid fa-truck-fast',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

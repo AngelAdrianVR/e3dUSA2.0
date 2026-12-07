@@ -124,8 +124,10 @@ Route::post('/notifications/read-all', [NotificationController::class, 'readAll'
 // ---> NUEVA RUTA PARA MARCAR VARIAS ESPECÍFICAS (ESTILO FACEBOOK) <---
 Route::post('/notifications/read-selected', [NotificationController::class, 'readSelected'])->middleware('auth')->name('notifications.read-selected');
 
+Route::delete('/notifications/destroy-all', [NotificationController::class, 'destroyAll'])->middleware('auth')->name('notifications.destroy-all');
 Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->middleware('auth')->name('notifications.destroy');
 Route::post('/notifications/destroy-selected', [NotificationController::class, 'destroySelected'])->middleware('auth')->name('notifications.destroy-selected');
+Route::post('/notifications/send-test', [NotificationController::class, 'sendTest'])->middleware('auth')->name('notifications.send-test');
 
 
 // Rutas de Biblioteca de medios

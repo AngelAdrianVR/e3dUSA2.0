@@ -8,6 +8,7 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use App\Models\Event;
 use App\Models\User;
+use App\Support\NotificationActor;
 
 class EventResponseNotification extends Notification
 {
@@ -61,6 +62,7 @@ class EventResponseNotification extends Notification
             'message' => "{$this->responder->name} ha {$actionText} tu invitación al evento: {$this->event->calendarEntry->title}",
             // Icono de Font Awesome para el frontend, cambia según la respuesta
             'icon' => $icon,
+            'actor' => NotificationActor::from($this->responder),
             // URL para que el creador pueda ver los detalles del evento o los participantes
             'url' => route('calendar.index'), // O la ruta que prefieras, ej: route('events.show', $this->event->id)
         ];

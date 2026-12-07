@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Models\Requisition;
 use App\Models\User;
+use App\Support\NotificationActor;
 use App\Support\RequisitionPermissions;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
@@ -42,6 +43,7 @@ class RequisitionCreatedNotification extends Notification
                 : route('requisitions.index', [], false),
             'message' => "Nueva requisición <b>{$this->requisition->folio}</b> ({$this->requisition->type}) levantada por la vía de {$origin}.",
             'icon' => 'fa-solid fa-clipboard-list',
+            'actor' => NotificationActor::from($this->requisition->user),
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\Sale;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
@@ -38,6 +39,7 @@ class SaleBillingUpdateNotification extends Notification
             'url' => route('sales.show', $this->sale->id) . '?tab=fiscal',
             'message' => $this->messageContent,
             'icon' => 'fa-solid fa-file-invoice-dollar text-emerald-500',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

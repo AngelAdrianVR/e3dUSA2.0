@@ -8,6 +8,7 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use App\Models\Event;
 use App\Models\User;
+use App\Support\NotificationActor;
 
 class EventInvitationNotification extends Notification
 {
@@ -64,6 +65,7 @@ class EventInvitationNotification extends Notification
             'message' => "{$this->inviter->name} te ha invitado al evento: {$this->event->calendarEntry->title}",
             // Icono de Font Awesome para el frontend
             'icon' => 'fa-solid fa-calendar-check',
+            'actor' => NotificationActor::from($this->inviter),
             // URL genérica para la redirección
             'url' => route('calendar.index'),
         ];

@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\SampleTracking;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -53,6 +54,7 @@ class NewSampleTrackingNotification extends Notification
             'url'     => route('sample-trackings.show', $this->sampleTracking->id),
             'message' => "{$requesterName} ha creado la solicitud '{$folio}'. Requiere autorización.",
             'icon'    => 'fa-solid fa-flask-vial',
+            'actor' => NotificationActor::from($this->sampleTracking->requester),
         ];
     }
 }

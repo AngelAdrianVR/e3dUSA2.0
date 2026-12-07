@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\Requisition;
 use App\Models\User;
 use App\Support\RequisitionPermissions;
@@ -40,6 +41,7 @@ class RequisitionRejectedNotification extends Notification
                 ? 'Corrígela con «Editar requisición» o vuelve a subir la cotización, y registra de nuevo la validación (Pass / Fail) sobre el mismo folio.'
                 : 'Edita la requisición para corregirla y volver a habilitar las acciones sobre el mismo folio.'),
             'icon' => 'fa-solid fa-circle-xmark',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

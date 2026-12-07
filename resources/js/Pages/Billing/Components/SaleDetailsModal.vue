@@ -770,15 +770,6 @@
                                 </div>
                             </div>
                         </div>
-
-                        <div v-if="sale.notes">
-                            <span class="text-gray-500 dark:text-gray-400 block text-xs uppercase font-bold">Notas Generales</span>
-                            <div class="bg-gray-100 dark:bg-gray-900 p-3 rounded mt-2 border border-gray-200 dark:border-gray-700">
-                                <div class="text-gray-800 dark:text-gray-200 uppercase font-mono text-xs whitespace-pre-line">
-                                    <p>{{ stripHtml(sale.notes) }}</p>
-                                </div>
-                            </div>
-                        </div>
                     </div>
                 </div>
 

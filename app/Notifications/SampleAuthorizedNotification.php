@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -68,6 +69,7 @@ class SampleAuthorizedNotification extends Notification
             'url' => $this->url,
             'message' => "El seguimiento de muestra con folio '{$this->folio}' ha sido autorizado.",
             'icon' => 'fa-solid fa-check-circle', // Ícono de FontAwesome para la interfaz
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

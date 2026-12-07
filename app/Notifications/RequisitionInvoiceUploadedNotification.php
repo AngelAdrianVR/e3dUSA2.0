@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\Requisition;
 use App\Models\User;
 use App\Support\RequisitionPermissions;
@@ -42,6 +43,7 @@ class RequisitionInvoiceUploadedNotification extends Notification
                 : route('requisitions.index', [], false),
             'message' => "La requisición <b>{$this->requisition->folio}</b> tiene factura adjunta ({$amount}). Requiere pago.",
             'icon' => 'fa-solid fa-file-invoice',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

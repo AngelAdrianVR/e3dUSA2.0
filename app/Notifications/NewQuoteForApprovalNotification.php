@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\Quote;
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -40,7 +41,8 @@ class NewQuoteForApprovalNotification extends Notification
     public function toArray(object $notifiable): array
     {
         $quote_folio = 'COT-' . str_pad($this->quote->id, 4, "0", STR_PAD_LEFT);
-        
+        $this->quote->loadMissing('user');
+
         // Esta es la información que se guardará en la columna `data` de la tabla `notifications`.
         return [
             'title' => 'Cotización pendiente de autorización',
@@ -49,6 +51,7 @@ class NewQuoteForApprovalNotification extends Notification
             'url' => route('quotes.show', $this->quote->id),
             'message' => "Nueva cotización con folio '{$quote_folio}' requiere autorización.",
             'icon' => 'fa-solid fa-file-invoice-dollar',
+            'actor' => NotificationActor::from($this->quote->user),
         ];
     }
 }

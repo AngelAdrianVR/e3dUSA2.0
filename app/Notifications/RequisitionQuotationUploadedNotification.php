@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\Requisition;
 use App\Models\User;
 use App\Support\RequisitionPermissions;
@@ -42,6 +43,7 @@ class RequisitionQuotationUploadedNotification extends Notification
                 ? "La requisición <b>{$this->requisition->folio}</b> ya tiene cotización y requiere autorización."
                 : "La requisición <b>{$this->requisition->folio}</b> ya tiene cotización registrada por la gerencia de compras.",
             'icon' => 'fa-solid fa-file-invoice-dollar',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\Requisition;
 use App\Models\User;
 use App\Support\RequisitionPermissions;
@@ -49,6 +50,7 @@ class RequisitionSaleFrequencyUpdatedNotification extends Notification
             'message' => "La frecuencia de consumo de <b>{$this->requisition->folio}</b> ({$product}) "
                 . "cambió de <b>{$previous}</b> a <b>{$current}</b>.",
             'icon' => 'fa-solid fa-arrows-rotate',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

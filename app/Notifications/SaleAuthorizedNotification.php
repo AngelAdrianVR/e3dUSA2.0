@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -54,6 +55,7 @@ class SaleAuthorizedNotification extends Notification
             'url' => $this->url,
             'message' => "La orden '{$this->folio}' ha sido autorizada. Por favor, da seguimiento.",
             'icon' => 'fa-solid fa-check-circle', // Puedes cambiar el ícono si lo deseas
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

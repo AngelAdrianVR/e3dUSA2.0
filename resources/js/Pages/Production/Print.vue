@@ -196,12 +196,6 @@
                     </div>
                 </div>
             </section>
-
-            <!-- Notas -->
-            <footer v-if="sale.notes" class="mt-7 pt-4 border-t border-gray-200 text-sm text-gray-600 dark:text-gray-400">
-                <h3 class="font-semibold text-gray-800 dark:text-gray-200 mb-2">Notas Generales de la Orden</h3>
-                <div class="prose prose-sm" v-html="sale.notes"></div>
-            </footer>
         </main>
     </div>
 </template>

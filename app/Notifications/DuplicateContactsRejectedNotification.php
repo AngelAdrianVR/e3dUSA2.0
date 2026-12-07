@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\Branch;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
@@ -33,6 +34,7 @@ class DuplicateContactsRejectedNotification extends Notification
             'url' => route('branches.show', $this->branch->id),
             'message' => "Los contactos repetidos del cliente '{$client}' fueron rechazados y eliminados. Vuelve a capturarlos sin repetir teléfono o correo.",
             'icon' => 'fa-solid fa-user-xmark',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

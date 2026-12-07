@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -55,6 +56,7 @@ class NewMaintenanceNotification extends Notification
             'url' => $this->url,
             'message' => "Se ha registrado un nuevo mantenimiento '{$this->maintenanceType}' para la máquina '{$this->machineName}'. Ve a validarlo",
             'icon' => 'fa-solid fa-wrench',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

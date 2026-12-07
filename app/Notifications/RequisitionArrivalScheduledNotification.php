@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\RequisitionShipment;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
@@ -42,6 +43,7 @@ class RequisitionArrivalScheduledNotification extends Notification
             'message' => "La entrega <b>{$this->shipment->display_name}</b> tiene fecha tentativa de arribo: "
                 . "<b>{$date}</b>" . ($folios !== '' ? " ({$folios})." : '.'),
             'icon' => 'fa-solid fa-calendar-check',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

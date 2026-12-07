@@ -315,10 +315,6 @@
                             </div>
 
                             <div class="col-span-full">
-                                <TextInput :label="form.type === 'muestra' ? 'Notas adicionales de la Orden de Venta' : 'Notas generales'" v-model="form.notes" :error="form.errors.notes" :isTextarea="true" :placeholder="form.type === 'muestra' ? 'Notas adicionales de la orden (opcional). Ej. motivo del regalo, referencia de la muestra, indicaciones para facturación...' : 'Orden de compra, Sucursal, Indicar si hay algun convenio especial para esta venta o cualquier detalle relevante.'" />
-                            </div>
-
-                            <div class="col-span-full">
                                 <TextInput label="Datos para pie de factura" v-model="form.invoice_footer" :error="form.errors.invoice_footer" :isTextarea="true" placeholder="Texto que aparecerá exclusivamente en el pie de la factura..." />
                             </div>
 

@@ -4,11 +4,11 @@
       <button @click.stop="toggleDropdown"
         class="relative flex justify-center items-center size-14 p-3 rounded-lg transition-colors duration-300 hover:bg-gray-100 dark:hover:bg-slate-700">
         <img src="/images/notification3d.png" alt="" class="w-[80%]">
-        <span v-if="unreadNotificationsCount > 0" class="absolute top-2 right-1 flex h-5 min-w-5 items-center justify-center"
-            :title="`${unreadNotificationsCount} notificaciones pendientes`">
+        <span v-if="!isOpen && badgeUnreadCount > 0" class="absolute top-2 right-1 flex h-5 min-w-5 items-center justify-center"
+            :title="`${badgeUnreadCount} notificaciones nuevas`">
             <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
             <span class="relative inline-flex items-center justify-center rounded-full h-5 min-w-5 px-1 bg-red-500 text-white text-[10px] font-bold">
-                {{ unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount }}
+                {{ badgeUnreadCount > 99 ? '99+' : badgeUnreadCount }}
             </span>
         </span>
       </button>
@@ -41,7 +41,7 @@
 
         <div class="flex flex-wrap gap-1.5 px-3 py-2 border-b border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800">
           <button @click.stop="setCategory('')"
-            class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+            class="inline-flex items-center gap-1 rounded-full border border-blue-300 px-2.5 py-1 text-[11px] font-semibold transition-colors dark:border-blue-700"
             :class="activeCategory === ''
               ? 'bg-primary text-white'
               : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-slate-700 dark:text-gray-300 dark:hover:bg-slate-600'">
@@ -49,10 +49,8 @@
             <span class="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">{{ unreadNotificationsCount }}</span>
           </button>
           <button v-for="category in categoryList" :key="category.key" @click.stop="setCategory(category.key)"
-            class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
-            :class="activeCategory === category.key
-              ? 'bg-primary text-white'
-              : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-slate-700 dark:text-gray-300 dark:hover:bg-slate-600'">
+            class="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors"
+            :class="categoryFilterClass(category.key)">
             {{ category.label }}
             <span class="rounded-full bg-black/10 px-1.5 py-0.5 text-[10px]">{{ categoryUnread(category.key) }}</span>
           </button>
@@ -66,7 +64,7 @@
           <template v-if="groupedCategories.length">
             <div v-for="category in groupedCategories" :key="category.key">
               <!-- Encabezado de categoría con su conteo de pendientes -->
-              <div class="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-2 bg-gray-100/95 dark:bg-slate-700/95 backdrop-blur border-b border-gray-200 dark:border-slate-600">
+              <div v-if="activeCategory" class="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-2 bg-gray-100/95 dark:bg-slate-700/95 backdrop-blur border-b border-gray-200 dark:border-slate-600">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-300">
                   {{ category.label }}
                 </span>
@@ -80,7 +78,7 @@
 
               <ul v-if="category.notifications.length">
                 <li v-for="notification in category.notifications" :key="notification.id"
-                  :class="['group relative flex items-start gap-3 p-4 border-b dark:border-slate-700 transition-colors duration-200 hover:bg-gray-50 dark:hover:bg-slate-700/50',
+                  :class="['group relative flex items-start gap-3 border-b border-slate-200 p-4 dark:border-b-slate-700 transition-colors duration-200 hover:bg-gray-50 dark:hover:bg-slate-700/50',
                            { 'bg-blue-50/50 dark:bg-slate-900/50': isUnread(notification) }]">
 
                   <!-- Selector para acciones masivas -->
@@ -92,17 +90,40 @@
                   </div>
 
                   <!-- Contenido principal de la notificación -->
-                  <div @click="handleNotificationClick(notification)" class="flex items-start gap-4 flex-grow cursor-pointer">
-                    <div class="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-blue-500 bg-blue-100 dark:bg-slate-700 dark:text-blue-400">
-                      <i :class="notification.data.icon || 'fa-solid fa-bell'"></i>
-                    </div>
-                    <div class="flex-grow">
-                      <p class="text-sm text-gray-800 dark:text-gray-200 leading-tight" v-html="notification.data.message"></p>
-                      <span class="text-xs text-gray-400 dark:text-gray-500">{{ formatTimeAgo(notification.created_at) }}</span>
+                  <div @click="handleNotificationClick(notification)" class="flex items-start gap-3.5 flex-grow cursor-pointer min-w-0">
+                    <!-- Avatar estilo Facebook con insignia 3D -->
+                    <div class="relative flex-shrink-0">
+                      <img v-if="notification.actor && notification.actor.avatar_url" :src="notification.actor.avatar_url" :alt="notification.actor.name"
+                        class="size-14 rounded-full object-cover ring-2 shadow-lg shadow-slate-400/40 dark:shadow-black/50 transition-transform duration-200 group-hover:scale-105"
+                        :class="categoryTheme(notification.category).ring">
+                      <div v-else
+                        class="size-14 rounded-full flex items-center justify-center text-white text-base font-bold ring-2 ring-white dark:ring-slate-900 shadow-lg shadow-slate-400/40 dark:shadow-black/50 bg-gradient-to-br transition-transform duration-200 group-hover:scale-105"
+                        :class="categoryTheme(notification.category).avatar">
+                        {{ avatarInitials(notification) }}
+                      </div>
+                      <span class="absolute -bottom-1 -right-1 flex size-7 items-center justify-center rounded-full text-white text-xs ring-2 ring-white dark:ring-slate-900 shadow-md bg-gradient-to-br"
+                        :class="toneTheme(notification.tone)">
+                        <i :class="notification.data.icon || categoryIcon(notification.category)"></i>
+                      </span>
                     </div>
 
-                    <!-- Punto indicador de no leída -->
-                    <div v-if="isUnread(notification)" class="flex-shrink-0 w-2.5 h-2.5 bg-blue-500 rounded-full mt-1.5"></div>
+                    <div class="flex-grow min-w-0 pt-0.5">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <p class="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-100">
+                          {{ notification.data.title || notification.category_label || category.label }}
+                        </p>
+                        <span v-if="isUnread(notification)"
+                          class="shrink-0 rounded-full bg-blue-500 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-white shadow-sm">
+                          Nueva
+                        </span>
+                      </div>
+                      <p class="mt-0.5 text-xs text-gray-600 dark:text-gray-300 leading-snug" v-html="notification.data.message"></p>
+                      <p class="mt-1 flex flex-wrap items-center gap-x-1 text-[11px] text-gray-400 dark:text-gray-500">
+                        <i class="fa-regular fa-clock text-[9px]"></i>
+                        <span>{{ formatTimeAgo(notification.created_at) }}</span>
+                        <span v-if="notification.actor" class="truncate">· {{ notification.actor.name }}</span>
+                      </p>
+                    </div>
                   </div>
 
                   <!-- Acciones: marcar como vista y eliminar -->
@@ -206,7 +227,15 @@ export default {
       activeCategory: '',
       serverCategories: [],
       loading: false,
+      lastSeenUnreadCount: null, // Pendientes ya vistos al abrir la campana
     };
+  },
+  mounted() {
+    this.restoreBadgeState();
+    window.addEventListener('notifications-badge-seen', this.handleBadgeSeen);
+  },
+  beforeUnmount() {
+    window.removeEventListener('notifications-badge-seen', this.handleBadgeSeen);
   },
   computed: {
     categoryList() {
@@ -218,6 +247,12 @@ export default {
       return this.items ?? this.notifications;
     },
     groupedCategories() {
+      if (!this.activeCategory) {
+        return this.displayNotifications.length
+          ? [{ key: 'todas', label: 'Todas', notifications: this.displayNotifications }]
+          : [];
+      }
+
       const grouped = {};
       const source = this.activeCategory
         ? this.displayNotifications.filter((notification) => (notification.category || 'otros') === this.activeCategory)
@@ -239,6 +274,19 @@ export default {
     },
     unreadNotificationsCount() {
       return this.categoryList.reduce((total, category) => total + this.categoryUnread(category.key), 0);
+    },
+    badgeStorageKey() {
+      const userId = this.$page?.props?.auth?.user?.id ?? 'anon';
+
+      return `notifications-bell-seen:${userId}`;
+    },
+    badgeUnreadCount() {
+      const total = this.unreadNotificationsCount;
+
+      if (total <= 0) return 0;
+      if (this.lastSeenUnreadCount === null) return total;
+
+      return Math.max(total - this.lastSeenUnreadCount, 0);
     },
     hasUnreadSelected() {
       return this.unreadSelectedCount > 0;
@@ -269,11 +317,55 @@ export default {
       this.isOpen = !this.isOpen;
 
       if (this.isOpen) {
-        this.loadNotifications();
+        this.loadNotifications().then(() => this.markBadgeAsSeen(true));
       }
     },
     closeDropdown() { 
       this.isOpen = false; 
+    },
+    restoreBadgeState() {
+      try {
+        const stored = window.sessionStorage.getItem(this.badgeStorageKey);
+
+        if (stored !== null) {
+          const seen = Number(stored);
+          this.lastSeenUnreadCount = Number.isFinite(seen) && seen >= 0 ? seen : null;
+        }
+
+        // Si el usuario leyó notificaciones desde otra vista, ajustamos el
+        // contador visto para que las próximas nuevas sí se destaquen.
+        if (this.lastSeenUnreadCount !== null && this.unreadNotificationsCount < this.lastSeenUnreadCount) {
+          this.lastSeenUnreadCount = this.unreadNotificationsCount;
+          window.sessionStorage.setItem(this.badgeStorageKey, String(this.lastSeenUnreadCount));
+        }
+      } catch (error) {
+        this.lastSeenUnreadCount = null;
+      }
+    },
+    markBadgeAsSeen(syncOthers = false) {
+      // Al igual que Facebook, el contador desaparece al abrir la campana,
+      // pero las notificaciones no leídas siguen marcadas dentro del panel.
+      this.lastSeenUnreadCount = this.unreadNotificationsCount;
+
+      try {
+        window.sessionStorage.setItem(this.badgeStorageKey, String(this.lastSeenUnreadCount));
+      } catch (error) {
+        // Sin sessionStorage el contador simplemente se oculta en esta vista.
+      }
+
+      if (syncOthers) {
+        // Sincroniza la otra campana (vista móvil/escritorio).
+        window.dispatchEvent(new CustomEvent('notifications-badge-seen', {
+          detail: { count: this.lastSeenUnreadCount },
+        }));
+      }
+    },
+    handleBadgeSeen(event) {
+      const count = Number(event?.detail?.count);
+
+      if (Number.isFinite(count) && count >= 0) {
+        this.lastSeenUnreadCount = count;
+      }
     },
     setCategory(category) {
       if (this.activeCategory === category) return;
@@ -301,6 +393,7 @@ export default {
       if (!this.isUnread(notification)) return;
 
       this.readLocally.push(notification.id);
+      this.markBadgeAsSeen();
 
       axios.patch(route('notifications.read', notification.id)).catch(() => {
         this.readLocally = this.readLocally.filter((id) => id !== notification.id);
@@ -317,6 +410,7 @@ export default {
       if (!ids.length) return;
 
       this.readLocally.push(...ids);
+      this.markBadgeAsSeen();
 
       try {
         await axios.post(route('notifications.read-selected'), { ids });
@@ -343,6 +437,7 @@ export default {
         this.serverCategories = this.categoryList.map((category) => ({ ...category, unread: 0 }));
         this.readLocally = [];
         this.selectedNotifications = [];
+        this.markBadgeAsSeen();
       } catch (error) {
         ElMessage.error('No se pudieron marcar todas las notificaciones como vistas.');
       } finally {
@@ -400,6 +495,85 @@ export default {
     },
     formatTimeAgo(dateString) {
       return formatDistanceToNow(new Date(dateString), { addSuffix: true, locale: es });
+    },
+    categoryIcon(key) {
+      return {
+        ventas: 'fa-solid fa-cash-register',
+        produccion: 'fa-solid fa-industry',
+        diseno: 'fa-solid fa-palette',
+        requisiciones: 'fa-solid fa-clipboard-list',
+        otros: 'fa-solid fa-bell',
+      }[key] ?? 'fa-solid fa-bell';
+    },
+    categoryFilterClass(key) {
+      const activeClasses = {
+        ventas: 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 dark:border-emerald-500 dark:bg-emerald-700 dark:hover:bg-emerald-600',
+        produccion: 'border-amber-600 bg-amber-500 text-white hover:bg-amber-600 dark:border-amber-500 dark:bg-amber-600 dark:hover:bg-amber-500',
+        diseno: 'border-fuchsia-600 bg-fuchsia-600 text-white hover:bg-fuchsia-700 dark:border-fuchsia-500 dark:bg-fuchsia-700 dark:hover:bg-fuchsia-600',
+        requisiciones: 'border-sky-600 bg-sky-600 text-white hover:bg-sky-700 dark:border-sky-500 dark:bg-sky-700 dark:hover:bg-sky-600',
+        otros: 'border-violet-600 bg-violet-600 text-white hover:bg-violet-700 dark:border-violet-500 dark:bg-violet-700 dark:hover:bg-violet-600',
+      };
+      const inactiveClasses = {
+        ventas: 'border-emerald-300 bg-emerald-100 text-emerald-900 hover:bg-emerald-200 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-200 dark:hover:bg-emerald-900/70',
+        produccion: 'border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-900/70',
+        diseno: 'border-fuchsia-300 bg-fuchsia-100 text-fuchsia-900 hover:bg-fuchsia-200 dark:border-fuchsia-700 dark:bg-fuchsia-950/60 dark:text-fuchsia-200 dark:hover:bg-fuchsia-900/70',
+        requisiciones: 'border-sky-300 bg-sky-100 text-sky-900 hover:bg-sky-200 dark:border-sky-700 dark:bg-sky-950/60 dark:text-sky-200 dark:hover:bg-sky-900/70',
+        otros: 'border-violet-300 bg-violet-100 text-violet-900 hover:bg-violet-200 dark:border-violet-700 dark:bg-violet-950/60 dark:text-violet-200 dark:hover:bg-violet-900/70',
+      };
+
+      return this.activeCategory === key
+        ? activeClasses[key] ?? activeClasses.otros
+        : inactiveClasses[key] ?? inactiveClasses.otros;
+    },
+    categoryTheme(key) {
+      return {
+        ventas: {
+          avatar: 'from-emerald-400 to-emerald-600',
+          ring: 'ring-emerald-500 dark:ring-emerald-400',
+        },
+        produccion: {
+          avatar: 'from-amber-400 to-orange-600',
+          ring: 'ring-amber-500 dark:ring-amber-400',
+        },
+        diseno: {
+          avatar: 'from-fuchsia-400 to-purple-600',
+          ring: 'ring-fuchsia-500 dark:ring-fuchsia-400',
+        },
+        requisiciones: {
+          avatar: 'from-sky-400 to-blue-600',
+          ring: 'ring-sky-500 dark:ring-sky-400',
+        },
+        otros: {
+          avatar: 'from-slate-400 to-slate-600',
+          ring: 'ring-slate-500 dark:ring-slate-400',
+        },
+      }[key] ?? {
+        avatar: 'from-slate-400 to-slate-600',
+        ring: 'ring-slate-500 dark:ring-slate-400',
+      };
+    },
+    toneTheme(tone) {
+      return {
+        pending: 'from-amber-400 to-amber-600',
+        alert: 'from-yellow-400 to-orange-500',
+        success: 'from-lime-400 to-green-600',
+        danger: 'from-red-400 to-red-600',
+        neutral: 'from-slate-400 to-slate-600',
+        logistics: 'from-sky-400 to-blue-600',
+        other: 'from-fuchsia-400 to-purple-600',
+      }[tone] ?? 'from-fuchsia-400 to-purple-600';
+    },
+    avatarInitials(notification) {
+      const source = notification.actor?.name
+        || notification.data?.title
+        || notification.category_label
+        || 'N';
+      const parts = String(source).trim().split(/\s+/).filter(Boolean);
+
+      if (!parts.length) return 'N';
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+
+      return (parts[0][0] + parts[1][0]).toUpperCase();
     },
   },
 };

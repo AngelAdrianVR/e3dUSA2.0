@@ -15,9 +15,29 @@
                             </div>
                         </div>
 
-                        <SecondaryButton v-if="unreadTotal > 0" @click="markAllAsRead">
-                            <i class="fa-solid fa-check-double mr-2"></i> Marcar todas como vistas
-                        </SecondaryButton>
+                        <el-dropdown v-if="unreadTotal > 0 || (canDeleteAll && notifications.total > 0) || canSendTestNotification"
+                            trigger="click" @command="handleActionCommand">
+                            <button type="button"
+                                class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-gray-200 dark:hover:bg-slate-700">
+                                <i class="fa-solid fa-ellipsis"></i>
+                                Acciones
+                                <i class="fa-solid fa-chevron-down text-[10px]"></i>
+                            </button>
+                            <template #dropdown>
+                                <el-dropdown-menu>
+                                    <el-dropdown-item v-if="unreadTotal > 0" command="mark-all-read">
+                                        <i class="fa-solid fa-check-double mr-2"></i> Marcar todas como vistas
+                                    </el-dropdown-item>
+                                    <el-dropdown-item v-if="canDeleteAll && notifications.total > 0" command="delete-all" class="text-red-600">
+                                        <i class="fa-solid fa-trash-can mr-2"></i> Eliminar todas
+                                    </el-dropdown-item>
+                                    <el-dropdown-item v-if="canSendTestNotification" command="send-test" :disabled="sendingTest">
+                                        <i class="fa-solid fa-paper-plane mr-2"></i>
+                                        {{ sendingTest ? 'Enviando...' : 'Notificación de prueba' }}
+                                    </el-dropdown-item>
+                                </el-dropdown-menu>
+                            </template>
+                        </el-dropdown>
                     </div>
 
                     <!-- Filtros por categoría, fecha o ID -->
@@ -64,7 +84,7 @@
 
                     <div v-else class="mt-6 space-y-8">
                         <section v-for="category in groupedCategories" :key="category.key">
-                            <div class="flex items-center justify-between gap-3 pb-2 border-b border-gray-200 dark:border-slate-700">
+                            <div v-if="filtersForm.category" class="flex items-center justify-between gap-3 pb-2 border-b border-gray-200 dark:border-slate-700">
                                 <h3 class="flex items-center gap-2 font-semibold text-gray-700 dark:text-gray-200">
                                     <i :class="[categoryIcon(category.key), 'text-gray-400']"></i>
                                     {{ category.label }}
@@ -79,24 +99,53 @@
 
                             <ul class="divide-y divide-gray-100 dark:divide-slate-700">
                                 <li v-for="notification in category.notifications" :key="notification.id"
-                                    :class="['group relative flex items-start gap-3 p-4 transition-colors duration-200 hover:bg-gray-50 dark:hover:bg-slate-800/60',
-                                        { 'bg-blue-50/50 dark:bg-slate-800/80': isUnread(notification) }]">
+                                    :class="['group relative flex items-start gap-3 border-l-2 p-4 transition-colors duration-200',
+                                        categoryBorderClass(notification.category),
+                                        isUnread(notification)
+                                            ? 'bg-gradient-to-r from-blue-50 via-blue-50/40 to-transparent dark:from-blue-950/40 dark:via-slate-800/40 dark:to-transparent'
+                                            : 'hover:bg-gray-50 dark:hover:bg-slate-800/60']">
 
-                                    <div class="flex-shrink-0 pt-1">
+                                    <div class="flex-shrink-0 pt-2">
                                         <input type="checkbox" v-model="selectedNotifications" :value="notification.id"
                                             title="Seleccionar"
                                             class="rounded border-gray-300 dark:border-slate-600 text-blue-600 shadow-sm focus:ring-blue-500 dark:bg-slate-700 dark:checked:bg-blue-500">
                                     </div>
 
                                     <div @click="handleNotificationClick(notification)" class="flex items-start gap-4 flex-grow cursor-pointer min-w-0">
-                                        <div class="flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-blue-500 bg-blue-100 dark:bg-slate-700 dark:text-blue-400">
-                                            <i :class="notification.data.icon || 'fa-solid fa-bell'"></i>
+                                        <!-- Avatar estilo Facebook con insignia 3D -->
+                                        <div class="relative flex-shrink-0">
+                                            <img v-if="notification.actor && notification.actor.avatar_url" :src="notification.actor.avatar_url"
+                                                :alt="notification.actor.name"
+                                                class="size-16 rounded-full object-cover ring-2 shadow-lg shadow-slate-400/40 dark:shadow-black/50 transition-transform duration-200 group-hover:scale-105"
+                                                :class="categoryTheme(notification.category).ring">
+                                            <div v-else
+                                                class="size-16 rounded-full flex items-center justify-center text-white text-lg font-bold ring-2 ring-white dark:ring-slate-800 shadow-lg shadow-slate-400/40 dark:shadow-black/50 bg-gradient-to-br transition-transform duration-200 group-hover:scale-105"
+                                                :class="categoryTheme(notification.category).avatar">
+                                                {{ avatarInitials(notification) }}
+                                            </div>
+                                            <span class="absolute -bottom-1 -right-1 flex size-8 items-center justify-center rounded-full text-white text-sm ring-2 ring-white dark:ring-slate-800 shadow-md bg-gradient-to-br"
+                                                :class="toneTheme(notification.tone)">
+                                                <i :class="notification.data.icon || categoryIcon(notification.category)"></i>
+                                            </span>
                                         </div>
-                                        <div class="flex-grow min-w-0">
-                                            <p class="text-sm text-gray-800 dark:text-gray-200 leading-snug" v-html="notification.data.message"></p>
-                                            <span class="text-xs text-gray-400 dark:text-gray-500">{{ formatTimeAgo(notification.created_at) }}</span>
+
+                                        <div class="flex-grow min-w-0 pt-0.5">
+                                            <div class="flex items-center gap-2 min-w-0">
+                                                <p class="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
+                                                    {{ notification.data.title || notification.category_label || category.label }}
+                                                </p>
+                                                <span v-if="isUnread(notification)"
+                                                    class="shrink-0 rounded-full bg-blue-500 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white shadow-sm">
+                                                    Nueva
+                                                </span>
+                                            </div>
+                                            <p class="mt-0.5 text-sm text-gray-600 dark:text-gray-300 leading-snug" v-html="notification.data.message"></p>
+                                            <p class="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-gray-400 dark:text-gray-500">
+                                                <i class="fa-regular fa-clock text-[10px]"></i>
+                                                <span>{{ formatTimeAgo(notification.created_at) }}</span>
+                                                <span v-if="notification.actor" class="truncate">· {{ notification.actor.name }}</span>
+                                            </p>
                                         </div>
-                                        <div v-if="isUnread(notification)" class="flex-shrink-0 w-2.5 h-2.5 bg-blue-500 rounded-full mt-1.5"></div>
                                     </div>
 
                                     <div class="flex items-center gap-1 shrink-0">
@@ -154,7 +203,7 @@ import SecondaryButton from "@/Components/SecondaryButton.vue";
 import DangerButton from "@/Components/DangerButton.vue";
 import { router } from "@inertiajs/vue3";
 import axios from "axios";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
 import { formatDistanceToNow } from "date-fns";
 import { es } from "date-fns/locale";
 
@@ -178,11 +227,20 @@ export default {
             type: Object,
             default: () => ({}),
         },
+        canDeleteAll: {
+            type: Boolean,
+            default: false,
+        },
+        canSendTestNotification: {
+            type: Boolean,
+            default: false,
+        },
     },
     data() {
         return {
             selectedNotifications: [],
             readLocally: [],
+            sendingTest: false,
             filtersForm: {
                 category: this.filters.category ?? '',
                 dateRange: this.filters.from && this.filters.to
@@ -194,6 +252,14 @@ export default {
     },
     computed: {
         groupedCategories() {
+            if (!this.filtersForm.category) {
+                return [{
+                    key: 'todas',
+                    label: 'Todas',
+                    notifications: this.notifications.data,
+                }];
+            }
+
             const grouped = {};
 
             this.notifications.data.forEach((notification) => {
@@ -322,6 +388,48 @@ export default {
                 },
             });
         },
+        async deleteAllNotifications() {
+            try {
+                await ElMessageBox.confirm(
+                    'Se eliminarán todas tus notificaciones generales. Esta acción no se puede deshacer.',
+                    'Eliminar todas las notificaciones',
+                    {
+                        confirmButtonText: 'Sí, eliminar todas',
+                        cancelButtonText: 'Cancelar',
+                        type: 'warning',
+                    }
+                );
+            } catch (error) {
+                return;
+            }
+
+            router.delete(route('notifications.destroy-all'), {
+                preserveScroll: true,
+                onSuccess: () => {
+                    this.selectedNotifications = [];
+                    ElMessage.success('Todas las notificaciones fueron eliminadas.');
+                },
+            });
+        },
+        sendTestNotification() {
+            if (this.sendingTest) return;
+
+            router.post(route('notifications.send-test'), {}, {
+                preserveScroll: true,
+                onStart: () => {
+                    this.sendingTest = true;
+                },
+                onFinish: () => {
+                    this.sendingTest = false;
+                },
+                onSuccess: () => {
+                    ElMessage.success('Notificación de prueba enviada a todos los usuarios.');
+                },
+                onError: () => {
+                    ElMessage.error('No se pudo enviar la notificación de prueba.');
+                },
+            });
+        },
         buildParams(page = null) {
             const params = {
                 category: this.filtersForm.category || undefined,
@@ -365,6 +473,74 @@ export default {
                 requisiciones: 'fa-solid fa-clipboard-list',
                 otros: 'fa-solid fa-bell',
             }[key] ?? 'fa-solid fa-bell';
+        },
+        categoryBorderClass(key) {
+            return {
+                ventas: 'border-l-emerald-300 dark:border-l-emerald-700',
+                produccion: 'border-l-amber-300 dark:border-l-amber-700',
+                diseno: 'border-l-fuchsia-300 dark:border-l-fuchsia-700',
+                requisiciones: 'border-l-sky-300 dark:border-l-sky-700',
+                otros: 'border-l-violet-300 dark:border-l-violet-700',
+            }[key] ?? 'border-l-violet-300 dark:border-l-violet-700';
+        },
+        handleActionCommand(command) {
+            if (command === 'mark-all-read') {
+                this.markAllAsRead();
+            } else if (command === 'delete-all') {
+                this.deleteAllNotifications();
+            } else if (command === 'send-test') {
+                this.sendTestNotification();
+            }
+        },
+        categoryTheme(key) {
+            return {
+                ventas: {
+                    avatar: 'from-emerald-400 to-emerald-600',
+                    ring: 'ring-emerald-500 dark:ring-emerald-400',
+                },
+                produccion: {
+                    avatar: 'from-amber-400 to-orange-600',
+                    ring: 'ring-amber-500 dark:ring-amber-400',
+                },
+                diseno: {
+                    avatar: 'from-fuchsia-400 to-purple-600',
+                    ring: 'ring-fuchsia-500 dark:ring-fuchsia-400',
+                },
+                requisiciones: {
+                    avatar: 'from-sky-400 to-blue-600',
+                    ring: 'ring-sky-500 dark:ring-sky-400',
+                },
+                otros: {
+                    avatar: 'from-slate-400 to-slate-600',
+                    ring: 'ring-slate-500 dark:ring-slate-400',
+                },
+            }[key] ?? {
+                avatar: 'from-slate-400 to-slate-600',
+                ring: 'ring-slate-500 dark:ring-slate-400',
+            };
+        },
+        toneTheme(tone) {
+            return {
+                pending: 'from-amber-400 to-amber-600',
+                alert: 'from-yellow-400 to-orange-500',
+                success: 'from-lime-400 to-green-600',
+                danger: 'from-red-400 to-red-600',
+                neutral: 'from-slate-400 to-slate-600',
+                logistics: 'from-sky-400 to-blue-600',
+                other: 'from-fuchsia-400 to-purple-600',
+            }[tone] ?? 'from-fuchsia-400 to-purple-600';
+        },
+        avatarInitials(notification) {
+            const source = notification.actor?.name
+                || notification.data?.title
+                || notification.category_label
+                || 'N';
+            const parts = String(source).trim().split(/\s+/).filter(Boolean);
+
+            if (!parts.length) return 'N';
+            if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+
+            return (parts[0][0] + parts[1][0]).toUpperCase();
         },
     },
 };

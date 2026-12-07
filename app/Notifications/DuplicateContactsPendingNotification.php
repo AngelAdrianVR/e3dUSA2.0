@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\Branch;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
@@ -33,6 +34,7 @@ class DuplicateContactsPendingNotification extends Notification
             'url' => route('branches.show', $this->branch->id),
             'message' => "El cliente '{$client}' se registró con contactos repetidos. Revisa la justificación y autoriza o rechaza los contactos.",
             'icon' => 'fa-solid fa-user-shield',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }
