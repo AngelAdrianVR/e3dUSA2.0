@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -54,6 +55,7 @@ class DesignOrderFinishedNotification extends Notification
             'url' => $this->url,
             'message' => "La {$this->title} con folio '{$this->folio}' ha sido finalizada.",
             'icon' => 'fa-solid fa-palette', // Un ícono relacionado con diseño
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

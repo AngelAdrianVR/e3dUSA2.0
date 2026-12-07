@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -61,6 +62,7 @@ class designOrderAuthorizedNotification extends Notification
             'url' => $this->url,
             'message' => "La orden de diseño con folio '{$this->folio}' ha sido autorizada.",
             'icon' => 'fa-solid fa-check-circle', // ícono de FontAwesome
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

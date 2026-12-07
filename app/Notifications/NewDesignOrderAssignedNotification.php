@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -52,6 +53,7 @@ class NewDesignOrderAssignedNotification extends Notification
             'url' => $this->url,
             'message' => "Se te ha asignado la orden de diseño: '{$this->folio}'.",
             'icon' => 'fa-solid fa-pencil-ruler',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

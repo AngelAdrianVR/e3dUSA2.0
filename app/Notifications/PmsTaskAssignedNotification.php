@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\PmsTask;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -46,7 +47,8 @@ class PmsTaskAssignedNotification extends Notification
             // Asumo que la ruta de tu kanban se llama 'pms.index' (basado en el controlador)
             'url' => route('pms.index'), 
             'message' => "Se te ha asignado la tarea <strong>'{$this->task->title}'</strong> en el departamento de {$this->task->department}.",
-            'icon' => 'fa-solid fa-list-check', 
+            'icon' => 'fa-solid fa-list-check',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

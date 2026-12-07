@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Models\Comment;
 use App\Models\Requisition;
 use App\Models\User;
+use App\Support\NotificationActor;
 use App\Support\RequisitionPermissions;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
@@ -44,6 +45,7 @@ class RequisitionCommentMentionedNotification extends Notification
                 : route('requisitions.index', [], false),
             'message' => "{$authorName} te mencionó en un comentario de la requisición <b>{$this->requisition->folio}</b>.",
             'icon' => 'fa-solid fa-at',
+            'actor' => NotificationActor::from($this->comment->user),
         ];
     }
 }

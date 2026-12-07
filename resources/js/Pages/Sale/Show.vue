@@ -270,10 +270,6 @@
                             <el-tag v-if="sale.is_high_priority" type="danger" size="small">Alta</el-tag>
                             <el-tag v-else type="info" size="small">Normal</el-tag>
                         </li>
-                        <li class="flex justify-between">
-                            <span class="font-semibold text-gray-600 dark:text-gray-400">Notas generales:</span>
-                            <div class="prose prose-sm dark:text-white" v-html="sale.notes"></div>
-                        </li>
                         <li v-if="sale.tooling_cost" class="flex justify-between">
                             <span class="font-semibold text-gray-600 dark:text-gray-400">Costo de Herramental:</span>
                             <span class="text-amber-600 dark:text-amber-400 font-medium">${{ sale.tooling_cost?.toString()?.replace(/\B(?=(\d{3})+(?!\d))/g, ",") }}</span>

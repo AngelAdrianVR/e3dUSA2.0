@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -65,6 +66,7 @@ class ApprovalQuoteNotification extends Notification
             'url' => $this->url,
             'message' => "La {$this->title} con folio '{$this->folio}' ha sido autorizada.",
             'icon' => 'fa-solid fa-check-circle',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

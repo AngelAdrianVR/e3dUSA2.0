@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -60,6 +61,7 @@ class TaskAssignedNotification extends Notification
             'url' => $this->url,
             'message' => "Se te ha asignado la tarea '{$this->taskName}' para la producción con folio '{$this->folio}'{$saleReference}.",
             'icon' => 'fa-solid fa-person-digging', // Example icon, you can change it
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

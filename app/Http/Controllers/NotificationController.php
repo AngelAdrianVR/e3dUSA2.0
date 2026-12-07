@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
+use App\Notifications\TestNotification;
 use App\Support\NotificationCategories;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Inertia;
 
 class NotificationController extends Controller
@@ -35,6 +38,8 @@ class NotificationController extends Controller
             'notifications' => NotificationCategories::paginated($user, $filters),
             'categories' => NotificationCategories::meta($user),
             'filters' => $filters,
+            'canDeleteAll' => $user->hasRole('Super Administrador'),
+            'canSendTestNotification' => (int) $user->id === 1,
         ]);
     }
 
@@ -165,5 +170,50 @@ class NotificationController extends Controller
         }
 
         return back()->with('success', 'Notificaciones seleccionadas eliminadas.');
+    }
+
+    /**
+     * Elimina todas las notificaciones generales del usuario.
+     * Exclusivo para Super Administradores.
+     */
+    public function destroyAll(Request $request)
+    {
+        $user = Auth::user();
+
+        abort_unless($user->hasRole('Super Administrador'), 403);
+
+        // Solo eliminamos las notificaciones generales (las de tareas de proyectos
+        // se administran en su propio panel).
+        NotificationCategories::generalNotifications($user)->delete();
+
+        if (! $request->header('X-Inertia') && ($request->expectsJson() || $request->ajax())) {
+            return response()->noContent();
+        }
+
+        return back()->with('success', 'Todas las notificaciones fueron eliminadas.');
+    }
+
+    /**
+     * Envía una notificación de prueba a todos los usuarios.
+     * Exclusivo para el usuario con ID 1.
+     */
+    public function sendTest(Request $request)
+    {
+        $user = Auth::user();
+
+        abort_unless((int) $user->id === 1, 403);
+
+        $actor = User::find(1) ?? $user;
+        $recipients = User::query()->get();
+
+        Notification::send($recipients, new TestNotification($actor));
+
+        if (! $request->header('X-Inertia') && ($request->expectsJson() || $request->ajax())) {
+            return response()->json([
+                'message' => "Notificación de prueba enviada a {$recipients->count()} usuarios.",
+            ]);
+        }
+
+        return back()->with('success', 'Notificación de prueba enviada a todos los usuarios.');
     }
 }

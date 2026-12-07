@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\Requisition;
 use App\Models\User;
 use App\Support\RequisitionPermissions;
@@ -38,6 +39,7 @@ class RequisitionPaidNotification extends Notification
                 : route('requisitions.index', [], false),
             'message' => "El pago de la requisición <b>{$this->requisition->folio}</b> fue registrado. Se comparte el comprobante con el proveedor y se solicita fecha de entrega.",
             'icon' => 'fa-solid fa-money-bill-wave',
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Models\ProjectTaskComment;
+use App\Support\NotificationActor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -49,6 +50,7 @@ class ProjectTaskMentionedNotification extends Notification
             'url' => route('projects.show', $task->project) . '?task=' . $task->id,
             'message' => "{$authorName} te mencionó en la tarea <strong>'{$task->title}'</strong> del proyecto <strong>'{$task->project->name}'</strong>.",
             'icon' => 'fa-solid fa-at',
+            'actor' => NotificationActor::from($this->comment->author),
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Support\NotificationActor;
 use App\Models\Sale;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -63,6 +64,7 @@ class BillingNotification extends Notification
             'url' => route('billing.dashboard'), // Los enviará directamente al nuevo dashboard
             'message' => $this->messageContent,
             'icon' => 'fa-solid fa-file-invoice-dollar text-red-500', // Ícono específico para este módulo
+            'actor' => NotificationActor::from(auth()->user()),
         ];
     }
 }
