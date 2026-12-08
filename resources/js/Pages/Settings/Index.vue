@@ -74,6 +74,36 @@
 
             <div class="bg-white dark:bg-slate-900 shadow-sm rounded-lg border border-gray-200 dark:border-slate-700 p-5 space-y-4">
                 <h3 class="text-sm font-bold text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-slate-700 pb-2">
+                    Desempeño y reconocimientos
+                </h3>
+
+                <div class="rounded-lg border border-gray-200 dark:border-slate-700 p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                    <div class="flex-1">
+                        <p class="font-semibold text-gray-800 dark:text-gray-100">Módulo de desempeño</p>
+                        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                            Activa los halos de los avatares, la Sala de mejores empleados y las medallas
+                            en el perfil de cada usuario. Al desactivarlo, todo el módulo de desempeño
+                            deja de mostrarse en la aplicación.
+                        </p>
+                        <p class="text-xs text-gray-400 dark:text-gray-500 mt-2">
+                            Los Super Administradores conservan su distintivo VIP mientras el módulo esté activo.
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2 sm:pt-1">
+                        <el-switch
+                            :model-value="!!settings?.performance_features_enabled"
+                            :disabled="processing"
+                            active-text="Activo"
+                            inactive-text="Inactivo"
+                            inline-prompt
+                            @change="updateSetting('performance_features_enabled', $event)"
+                        />
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 shadow-sm rounded-lg border border-gray-200 dark:border-slate-700 p-5 space-y-4">
+                <h3 class="text-sm font-bold text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-slate-700 pb-2">
                     Facturación
                 </h3>
 

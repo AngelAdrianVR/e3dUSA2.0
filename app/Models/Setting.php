@@ -23,6 +23,12 @@ class Setting extends Model
      */
     public const AI_ASSISTANT_ENABLED = 'ai_assistant_enabled';
 
+    /**
+     * Activa el módulo de desempeño: halos en los avatares, Sala de mejores
+     * empleados y medallas en el perfil de cada usuario.
+     */
+    public const PERFORMANCE_FEATURES_ENABLED = 'performance_features_enabled';
+
     protected $fillable = ['key', 'value'];
 
     public static function get(string $key, ?string $default = null): ?string

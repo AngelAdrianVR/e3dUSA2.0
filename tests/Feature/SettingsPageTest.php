@@ -60,6 +60,20 @@ class SettingsPageTest extends TestCase
         $this->assertTrue(Setting::getBool(Setting::ALLOW_MULTIPLE_INVOICE_FILES, true));
     }
 
+    public function test_performance_module_can_be_disabled(): void
+    {
+        $user = User::factory()->create();
+        $user->givePermissionTo('Ver configuraciones');
+
+        $this->assertTrue(Setting::getBool(Setting::PERFORMANCE_FEATURES_ENABLED, true));
+
+        $this->actingAs($user)
+            ->put(route('settings.update', Setting::PERFORMANCE_FEATURES_ENABLED), ['value' => 0])
+            ->assertSessionHasNoErrors();
+
+        $this->assertFalse(Setting::getBool(Setting::PERFORMANCE_FEATURES_ENABLED, true));
+    }
+
     public function test_unknown_setting_key_is_rejected(): void
     {
         $user = User::factory()->create();

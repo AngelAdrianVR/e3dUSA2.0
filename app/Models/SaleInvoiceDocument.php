@@ -34,12 +34,15 @@ class SaleInvoiceDocument extends Model
         'reviewed_by_name',
         'stamping_requested_at',
         'stamping_requested_by_name',
+        'delivery_reviewed_at',
+        'delivery_reviewed_by_name',
     ];
 
     protected $casts = [
         'is_independent' => 'boolean',
         'reviewed_at' => 'datetime',
         'stamping_requested_at' => 'datetime',
+        'delivery_reviewed_at' => 'datetime',
     ];
 
     public function sale(): BelongsTo
@@ -71,5 +74,13 @@ class SaleInvoiceDocument extends Model
     public function isCancelled(): bool
     {
         return $this->status === self::STATUS_CANCELLED;
+    }
+
+    /**
+     * Indica si el vendedor ya confirmó que la factura fue entregada y es correcta.
+     */
+    public function isDeliveryReviewed(): bool
+    {
+        return $this->delivery_reviewed_at !== null;
     }
 }

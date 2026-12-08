@@ -38,8 +38,12 @@
                             <el-table-column prop="name" label="Nombre" sortable="custom">
                                 <template #default="scope">
                                     <div class="flex items-center">
-                                        <img :src="scope.row.profile_photo_url"
-                                            class="w-10 h-10 rounded-full object-cover mr-4" alt="Foto de perfil">
+                                        <UserAvatar
+                                            :user="scope.row"
+                                            :halo="performanceHalos?.[scope.row.id]"
+                                            :size="40"
+                                            class="mr-4"
+                                        />
                                         <span class="font-medium text-gray-800 dark:text-gray-200">{{ scope.row.name
                                             }}</span>
                                     </div>
@@ -180,6 +184,7 @@
 
 <script>
 import AppLayout from '@/Layouts/AppLayout.vue';
+import UserAvatar from '@/Components/MyComponents/UserAvatar.vue';
 import LoadingIsoLogo from '@/Components/MyComponents/LoadingIsoLogo.vue';
 import SearchInput from '@/Components/MyComponents/SearchInput.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
@@ -211,6 +216,7 @@ export default {
         SearchInput,
         DialogModal,
         CancelButton,
+        UserAvatar,
         LoadingIsoLogo,
         SecondaryButton,
         TextInput,
@@ -219,6 +225,7 @@ export default {
     props: {
         users: Object,
         filters: Object,
+        performanceHalos: { type: Object, default: () => ({}) },
     },
     methods: {
         hasPermission(permission) {

@@ -126,8 +126,11 @@
                             class="flex items-center space-x-2 text-sm border-2 rounded-full focus:outline-none transition"
                             :class="{ 'border-primary': showProfileCard || route().current('profile.*'), 'border-transparent': !showProfileCard && !route().current('profile.*') }">
                             <div class="flex items-center p-1">
-                                <img class="size-14 rounded-full object-cover"
-                                    :src="$page.props.auth.user.profile_photo_url" :alt="$page.props.auth.user.name">
+                                <UserAvatar
+                                    :user="$page.props.auth.user"
+                                    :halo="$page.props.auth.user.performance_halo"
+                                    :size="56"
+                                />
                             </div>
                         </button>
                         <ProfileCard v-if="showProfileCard" @close="showProfileCard = false"
@@ -392,6 +395,7 @@ import SideNavLink from "@/Components/MyComponents/SideNavLink.vue";
 import DropdownNavLink from "@/Components/MyComponents/DropdownNavLink.vue";
 import CancelButton from "@/Components/MyComponents/CancelButton.vue";
 import ProfileCard from './ProfileCard.vue';
+import UserAvatar from './UserAvatar.vue';
 import AiAssistantChat from "@/Components/MyComponents/AiAssistantChat.vue";
 import AiLogoButton from "@/Components/MyComponents/AiLogoButton.vue";
 import DialogModal from "@/Components/DialogModal.vue";
@@ -799,6 +803,7 @@ export default {
         DropdownNavLink,
         CancelButton,
         ProfileCard,
+        UserAvatar,
         SideNavLink,
         DialogModal,
         AiAssistantChat,

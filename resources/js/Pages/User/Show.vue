@@ -9,7 +9,7 @@
                 </h2>
             </div>
             <div class="flex items-center space-x-2">
-                <el-dropdown trigger="click">
+                <el-dropdown v-if="canManage" trigger="click">
                     <PrimaryButton>
                         Opciones <i class="fa-solid fa-chevron-down ml-2 text-xs"></i>
                     </PrimaryButton>
@@ -44,9 +44,11 @@
                 <!-- Tarjeta de perfil -->
                 <div
                     class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6 flex items-start space-x-6">
-                    <img :src="user.profile_photo_url"
-                        class="size-24 rounded-full object-cover border-4 border-white dark:border-slate-800 shadow-lg"
-                        :alt="user.name">
+                    <UserAvatar
+                        :user="user"
+                        :halo="performance_halo"
+                        :size="96"
+                    />
                     <div class="flex-1">
                         <div class="flex justify-between items-center">
                             <h1 class="text-2xl font-bold dark:text-gray-200">{{ user.name }}</h1>
@@ -64,6 +66,48 @@
                             {{ user.employee_detail?.birthdate ? formatDate(user.employee_detail.birthdate) : 'N/A' }}
                             ({{ age }} años)
                         </p>
+
+                        <!-- Desempeño del colaborador -->
+                        <div v-if="performance_medals" class="mt-4 border-t border-gray-200 dark:border-slate-700 pt-3">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-xs font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                                    <i class="fa-solid fa-trophy text-amber-500 mr-1"></i> Desempeño
+                                </span>
+                                <span
+                                    v-for="medal in medalSummary"
+                                    :key="medal.key"
+                                    class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold"
+                                    :class="medal.bg"
+                                    :title="`${medal.label}: ${performance_medals[medal.key]}`"
+                                >
+                                    <i class="fa-solid fa-medal"></i>
+                                    {{ performance_medals[medal.key] }} {{ medal.label }}
+                                </span>
+                            </div>
+
+                            <div v-if="performance_medals.items.length" class="mt-2 flex flex-wrap gap-2">
+                                <el-tooltip
+                                    v-for="(item, index) in performance_medals.items"
+                                    :key="index"
+                                    placement="top"
+                                >
+                                    <template #content>
+                                        {{ item.label }} · {{ item.category_label }} · {{ medalPositionLabel(item.position) }}
+                                    </template>
+                                    <div class="flex items-center gap-2 rounded-lg border px-2.5 py-1.5" :class="medalBadgeClass(item.medal)">
+                                        <span class="text-base">{{ medalEmoji(item.medal) }}</span>
+                                        <div class="text-left">
+                                            <p class="text-[11px] font-bold leading-none">{{ medalPositionLabel(item.position) }}</p>
+                                            <p class="text-[10px] opacity-80 mt-0.5">{{ item.label }}</p>
+                                        </div>
+                                    </div>
+                                </el-tooltip>
+                            </div>
+
+                            <p v-else class="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                                Aún no tiene medallas de desempeño.
+                            </p>
+                        </div>
                     </div>
                 </div>
 
@@ -116,7 +160,7 @@
                                 </span>
                                 <el-switch
                                     v-model="rigidSchedule"
-                                    :disabled="!hasPermission('Editar personal')"
+                                    :disabled="!canManage"
                                     @change="toggleRigidSchedule"
                                     active-text="Activado"
                                     inactive-text="Desactivado"
@@ -171,7 +215,7 @@
                         class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6">
                         <div class="flex justify-between items-center border-b dark:border-slate-700 pb-2 mb-4">
                             <h3 class="font-bold text-lg dark:text-gray-200">Historial de Vacaciones</h3>
-                            <PrimaryButton v-if="hasPermission('Editar personal')" @click="showVacationModal = true">
+                            <PrimaryButton v-if="canManage" @click="showVacationModal = true">
                                 <i class="fa-solid fa-plus mr-2"></i>Registrar Movimiento
                             </PrimaryButton>
                         </div>
@@ -315,7 +359,7 @@
                         class="mt-6 bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6">
                         <div class="flex justify-between items-center border-b dark:border-slate-700 pb-2 mb-4">
                             <h3 class="font-bold text-lg dark:text-gray-200">Historial de Aumentos Salariales</h3>
-                            <PrimaryButton v-if="hasPermission('Editar personal')" @click="openSalaryModal">
+                            <PrimaryButton v-if="canManage" @click="openSalaryModal">
                                 <i class="fa-solid fa-plus mr-2"></i>Registrar Aumento
                             </PrimaryButton>
                         </div>
@@ -345,7 +389,7 @@
                                     </template>
                                 </el-table-column>
                                 <el-table-column prop="creator.name" label="Registrado por" />
-                                <el-table-column v-if="hasPermission('Editar personal')" label="" align="right" width="60">
+                                <el-table-column v-if="canManage" label="" align="right" width="60">
                                     <template #default="{ row }">
                                         <el-button type="danger" text size="small" @click="deleteSalaryIncrease(row)">
                                             <i class="fa-solid fa-trash-can"></i>
@@ -499,6 +543,7 @@ import AppLayout from '@/Layouts/AppLayout.vue';
 import Back from '@/Components/MyComponents/Back.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import CancelButton from '@/Components/MyComponents/CancelButton.vue';
+import UserAvatar from '@/Components/MyComponents/UserAvatar.vue';
 import DialogModal from '@/Components/DialogModal.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputLabel from '@/Components/InputLabel.vue';
@@ -514,9 +559,36 @@ const props = defineProps({
     work_years: { type: Array, default: () => [] },
     termination_logs: Array,
     vacation_summary: Object,
+    performance_medals: { type: Object, default: null },
+    performance_halo: { type: Object, default: null },
+    canManage: { type: Boolean, default: false },
     age: Number,
     seniority: Number,
 });
+
+const medalSummary = computed(() => [
+    { key: 'gold', label: 'Oro', bg: 'bg-gradient-to-br from-amber-300 to-yellow-500 text-amber-950' },
+    { key: 'silver', label: 'Plata', bg: 'bg-gradient-to-br from-slate-200 to-slate-400 text-slate-800' },
+    { key: 'bronze', label: 'Bronce', bg: 'bg-gradient-to-br from-orange-300 to-amber-700 text-orange-950' },
+]);
+
+const medalPositionLabel = (position) => ({
+    1: '1er lugar · Oro',
+    2: '2do lugar · Plata',
+    3: '3er lugar · Bronce',
+}[position] || 'Medalla');
+
+const medalEmoji = (medal) => ({
+    gold: '🥇',
+    silver: '🥈',
+    bronze: '🥉',
+}[medal] || '🏅');
+
+const medalBadgeClass = (medal) => ({
+    gold: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-600 dark:bg-amber-900/30 dark:text-amber-200',
+    silver: 'border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-200',
+    bronze: 'border-orange-300 bg-orange-50 text-orange-800 dark:border-orange-700 dark:bg-orange-900/30 dark:text-orange-200',
+}[medal] || 'border-gray-300 bg-gray-50 text-gray-700');
 
 const showVacationModal = ref(false);
 const showChangeStatusModal = ref(false);

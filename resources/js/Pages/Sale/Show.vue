@@ -647,21 +647,6 @@
                                     class="mt-2 rounded border border-amber-300 dark:border-amber-500/60 bg-amber-100/70 dark:bg-amber-900/30 p-2 text-[11px] text-amber-800 dark:text-amber-200 space-y-1">
                                     <p><span class="font-bold uppercase">Motivo del cambio:</span> {{ pair.preInvoice.review_reason || 'Sin motivo registrado' }}</p>
                                     <p>Solicitado por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}</p>
-                                    <div v-if="evidenceForDocument(pair.preInvoice).length" class="pt-1">
-                                        <span class="font-bold uppercase">Evidencia:</span>
-                                        <div class="flex flex-wrap gap-2 mt-1">
-                                            <el-image
-                                                v-for="file in evidenceForDocument(pair.preInvoice)"
-                                                :key="file.id"
-                                                :src="file.original_url"
-                                                :preview-src-list="evidenceForDocument(pair.preInvoice).map((item) => item.original_url)"
-                                                :initial-index="evidenceForDocument(pair.preInvoice).findIndex((item) => item.id === file.id)"
-                                                :preview-teleported="true"
-                                                fit="cover"
-                                                class="size-16 rounded border border-amber-300 dark:border-amber-700 cursor-pointer"
-                                            />
-                                        </div>
-                                    </div>
                                 </div>
                                 <p v-else-if="pair.preInvoice.status === 'Aceptada'" class="text-[11px] text-blue-700 dark:text-blue-300 mt-2">
                                     Aceptada por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}.
@@ -669,6 +654,23 @@
                                 <p v-else-if="pair.preInvoice.status === 'Timbrado solicitado'" class="text-[11px] text-emerald-700 dark:text-emerald-300 mt-2">
                                     Timbrado solicitado por {{ pair.preInvoice.stamping_requested_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.stamping_requested_at) }}.
                                 </p>
+
+                                <!-- Evidencia de la revisión: se conserva visible sin importar el estado. -->
+                                <div v-if="evidenceForDocument(pair.preInvoice).length" class="mt-2 rounded border border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-700/40 p-2">
+                                    <span class="font-bold uppercase text-[10px] text-gray-500 dark:text-gray-400">Evidencia de la aceptación / revisión</span>
+                                    <div class="flex flex-wrap gap-2 mt-1">
+                                        <el-image
+                                            v-for="file in evidenceForDocument(pair.preInvoice)"
+                                            :key="file.id"
+                                            :src="file.original_url"
+                                            :preview-src-list="evidenceForDocument(pair.preInvoice).map((item) => item.original_url)"
+                                            :initial-index="evidenceForDocument(pair.preInvoice).findIndex((item) => item.id === file.id)"
+                                            :preview-teleported="true"
+                                            fit="cover"
+                                            class="size-16 rounded border border-gray-300 dark:border-slate-500 cursor-pointer"
+                                        />
+                                    </div>
+                                </div>
 
                                 <div v-if="preInvoiceActionsVisible(pair.preInvoice)" class="flex flex-wrap gap-2 mt-2">
                                     <el-button v-if="!pair.preInvoice.status" size="small" type="success"
@@ -748,6 +750,22 @@
                                         </ul>
                                     </div>
                                 </template>
+
+                                <!-- El vendedor confirma que la factura fue entregada y es correcta -->
+                                <div v-if="!isShowingCancelled(pair) && pair.invoice && canReviewPreInvoice" class="mt-2">
+                                    <el-button
+                                        v-if="!pair.invoice.delivery_reviewed_at && hasDocumentFiles(pair.invoice)"
+                                        size="small"
+                                        type="success"
+                                        :loading="confirmingInvoiceId === pair.invoice.id"
+                                        @click="confirmInvoiceDelivered(pair.invoice)">
+                                        <i class="fa-solid fa-circle-check mr-1"></i> Entregada y correcta
+                                    </el-button>
+                                    <p v-else-if="pair.invoice.delivery_reviewed_at" class="text-[11px] text-emerald-700 dark:text-emerald-300">
+                                        Entrega confirmada por {{ pair.invoice.delivery_reviewed_by_name || 'N/A' }}
+                                        el {{ formatDateTime(pair.invoice.delivery_reviewed_at) }}.
+                                    </p>
+                                </div>
 
                                 <!-- Solicitud de cancelación de esta factura -->
                                 <div v-if="cancellationForPair(pair)"
@@ -1202,6 +1220,44 @@
             </template>
         </ConfirmationModal>
 
+        <!-- Modal: aceptación de la pre-factura con evidencia -->
+        <el-dialog v-model="acceptDialog.visible" :title="acceptDialog.title" width="500px" append-to-body>
+            <div class="space-y-4">
+                <p class="text-xs text-gray-600 dark:text-gray-400">
+                    Adjunta de 1 a 2 imágenes como evidencia de que el cliente aceptó la pre-factura. Sin evidencia no se puede marcar como aceptada.
+                </p>
+
+                <div>
+                    <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">
+                        Evidencia fotográfica <span class="text-red-500">*</span>
+                    </label>
+                    <input ref="acceptEvidenceInput" type="file" accept="image/png,image/jpeg,image/webp" multiple class="hidden"
+                        @change="onAcceptEvidenceChange" />
+                    <el-button size="small" :disabled="acceptEvidence.length >= 2" @click="$refs.acceptEvidenceInput.click()">
+                        <i class="fa-solid fa-camera mr-1"></i> Adjuntar imágenes
+                    </el-button>
+                    <span class="text-xs text-gray-500 dark:text-gray-400 ml-2">{{ acceptEvidence.length }}/2 imágenes</span>
+                    <div v-if="acceptEvidence.length" class="mt-2 flex flex-wrap gap-2">
+                        <div v-for="(item, index) in acceptEvidence" :key="'accept-ev-' + index" class="relative">
+                            <img :src="item.url" :alt="item.file.name" class="max-h-28 rounded border border-gray-200 dark:border-slate-700" />
+                            <button type="button" title="Quitar imagen"
+                                class="absolute -top-2 -right-2 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-white text-xs"
+                                @click="removeAcceptEvidence(index)">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <template #footer>
+                <el-button @click="acceptDialog.visible = false">Cancelar</el-button>
+                <el-button type="success" :loading="reviewingPreInvoice" @click="submitAccept">
+                    Marcar como aceptada
+                </el-button>
+            </template>
+        </el-dialog>
+
         <!-- Modal: solicitud de cambios a la pre-factura -->
         <el-dialog v-model="reviewDialog.visible" :title="reviewDialog.title" width="500px" append-to-body>
             <div class="space-y-4">
@@ -1414,6 +1470,13 @@ export default {
                 kind: 'pdf',
                 invoiceKind: 'invoice',
             },
+            acceptDialog: {
+                visible: false,
+                title: '',
+            },
+            acceptDocumentId: null,
+            acceptDocumentFolio: '',
+            acceptEvidence: [],
             reviewDialog: {
                 visible: false,
                 title: '',
@@ -1424,6 +1487,7 @@ export default {
             reviewEvidence: null,
             reviewEvidencePreview: null,
             reviewingPreInvoice: false,
+            confirmingInvoiceId: null,
             // Solicitud de cancelación de factura timbrada
             cancelledToggle: {},
             // Cancelaciones ya realizadas que el usuario desplegó.
@@ -1992,6 +2056,9 @@ export default {
             return types[status] || 'info';
         },
         preInvoiceHasFiles(document) {
+            return this.hasDocumentFiles(document);
+        },
+        hasDocumentFiles(document) {
             return this.filesForDocument(document, 'pdf').length > 0
                 || this.filesForDocument(document, 'xml').length > 0;
         },
@@ -2189,7 +2256,7 @@ export default {
             const formData = new FormData();
             formData.append('action', 'request_changes');
             formData.append('reason', this.reviewReason.trim());
-            formData.append('evidence', this.reviewEvidence);
+            formData.append('evidence[]', this.reviewEvidence);
 
             this.reviewingPreInvoice = true;
             router.post(route('sales.invoice-document-review', {
@@ -2210,11 +2277,92 @@ export default {
             });
         },
         acceptPreInvoice(document) {
+            this.acceptDocumentId = document.id;
+            this.acceptDocumentFolio = document.folio;
+            this.acceptDialog = {
+                visible: true,
+                title: `Aceptar pre-factura ${document.folio}`,
+            };
+            this.clearAcceptEvidence();
+            if (this.$refs.acceptEvidenceInput) this.$refs.acceptEvidenceInput.value = '';
+        },
+        onAcceptEvidenceChange(event) {
+            const files = Array.from(event.target.files || []);
+            const available = 2 - this.acceptEvidence.length;
+
+            if (files.length > available) {
+                ElMessage.warning('Puedes adjuntar como máximo 2 imágenes de evidencia.');
+            }
+
+            files.slice(0, Math.max(available, 0)).forEach((file) => {
+                if (!file.type.startsWith('image/')) {
+                    ElMessage.warning('La evidencia debe ser una imagen JPG, PNG o WEBP.');
+                    return;
+                }
+
+                this.acceptEvidence.push({ file, url: URL.createObjectURL(file) });
+            });
+
+            event.target.value = '';
+        },
+        removeAcceptEvidence(index) {
+            const [removed] = this.acceptEvidence.splice(index, 1);
+            if (removed?.url) URL.revokeObjectURL(removed.url);
+        },
+        clearAcceptEvidence() {
+            this.acceptEvidence.forEach((item) => item.url && URL.revokeObjectURL(item.url));
+            this.acceptEvidence = [];
+        },
+        submitAccept() {
+            if (!this.acceptEvidence.length) {
+                ElMessage.warning('Adjunta al menos una imagen de evidencia para marcar la pre-factura como aceptada.');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('action', 'accept');
+            this.acceptEvidence.forEach((item) => formData.append('evidence[]', item.file));
+
+            this.reviewingPreInvoice = true;
+            router.post(route('sales.invoice-document-review', {
+                sale: this.sale.id,
+                document: this.acceptDocumentId,
+            }), formData, {
+                forceFormData: true,
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    this.acceptDialog.visible = false;
+                    this.clearAcceptEvidence();
+                    ElMessage.success('Pre-factura marcada como aceptada.');
+                },
+                onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo registrar la aceptación.'),
+                onFinish: () => {
+                    this.reviewingPreInvoice = false;
+                },
+            });
+        },
+        confirmInvoiceDelivered(invoice) {
             ElMessageBox.confirm(
-                `Se marcará la pre-factura ${document.folio} como aceptada por el cliente. ¿Continuar?`,
-                'Pre-factura aceptada',
-                { confirmButtonText: 'Sí, aceptar', cancelButtonText: 'Cancelar', type: 'success' }
-            ).then(() => this.sendReviewAction(document, 'accept')).catch(() => {});
+                `Se marcará la factura ${invoice.folio} como entregada al cliente y correcta. ¿Continuar?`,
+                'Confirmar entrega de factura',
+                { confirmButtonText: 'Sí, confirmar', cancelButtonText: 'Cancelar', type: 'success' }
+            ).then(() => {
+                this.confirmingInvoiceId = invoice.id;
+
+                router.post(route('sales.invoice-document-delivery-review', {
+                    sale: this.sale.id,
+                    document: invoice.id,
+                }), {}, {
+                    preserveScroll: true,
+                    preserveState: true,
+                    onSuccess: () => ElMessage.success('Factura marcada como entregada y correcta.'),
+                    onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo confirmar la entrega.'),
+                    onFinish: () => {
+                        this.confirmingInvoiceId = null;
+                    },
+                });
+            }).catch(() => {});
         },
         requestStamping(document) {
             ElMessageBox.confirm(
@@ -2231,11 +2379,7 @@ export default {
             }), { action }, {
                 preserveScroll: true,
                 preserveState: true,
-                onSuccess: () => ElMessage.success(
-                    action === 'accept'
-                        ? 'Pre-factura marcada como aceptada.'
-                        : 'Solicitud de timbrado registrada.'
-                ),
+                onSuccess: () => ElMessage.success('Solicitud de timbrado registrada.'),
                 onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo registrar la acción.'),
                 onFinish: () => {
                     this.reviewingPreInvoice = false;

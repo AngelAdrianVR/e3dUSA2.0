@@ -90,24 +90,32 @@ class StockReposition extends Command
       
         // =========================================================
 
-        // 4. Enviar notificaciones
+        // 4. Enviar notificaciones. Cuando varios usuarios comparten correo solo
+        // se envía un mensaje; los demás conservan la notificación en la campana.
         if ($usersToNotify->isNotEmpty()) {
-            $notification = new StockRepositionNotification($lowStockProducts);
-
-            foreach ($usersToNotify as $user) {
-                try {
-                    $user->notify($notification);
-                    // Logueamos a quién se envió para tener trazabilidad
-                    $this->info("Notificación enviada a: {$user->name} ({$user->email})");
-                } catch (\Exception $e) {
-                    Log::error("Error enviando notificación a {$user->name}: " . $e->getMessage());
-                }
-            }
+            $usersToNotify
+                ->groupBy(fn (User $user) => $this->normalizeEmail($user->email) ?: 'user:' . $user->id)
+                ->each(function ($group) use ($lowStockProducts) {
+                    $group->values()->each(function (User $user, int $index) use ($lowStockProducts) {
+                        try {
+                            $user->notify(new StockRepositionNotification($lowStockProducts, $index === 0));
+                            // Logueamos a quién se envió para tener trazabilidad
+                            $this->info("Notificación enviada a: {$user->name} ({$user->email})");
+                        } catch (\Exception $e) {
+                            Log::error("Error enviando notificación a {$user->name}: " . $e->getMessage());
+                        }
+                    });
+                });
         } else {
             Log::warning('Hay productos con bajo stock, pero no se encontraron usuarios requeridos para notificar (o el correo de prueba no existe como User).');
             $this->warn('No se encontraron usuarios para notificar.');
         }
 
         Log::info('Comando app:stock-reposition finalizado exitosamente.');
+    }
+
+    private function normalizeEmail(?string $email): string
+    {
+        return mb_strtolower(trim((string) $email));
     }
 }

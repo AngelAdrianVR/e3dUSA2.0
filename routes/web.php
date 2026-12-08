@@ -11,6 +11,7 @@ use App\Http\Controllers\BranchNoteController;
 use App\Http\Controllers\BranchPriceHistoryController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\PerformanceController;
 use App\Http\Controllers\DesignAuthorizationController;
 use App\Http\Controllers\DesignCategoryController;
 use App\Http\Controllers\DesignOrderController;
@@ -90,6 +91,7 @@ Route::middleware([
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 });
 Route::get('/dashboard/production-stats', [DashboardController::class, 'getProductionStats'])->name('dashboard.production-stats')->middleware('auth');
+Route::get('/performance/hall-of-fame', [PerformanceController::class, 'hallOfFame'])->name('performance.hall-of-fame')->middleware('auth');
 
 // Diagrama visual del proceso de venta y operativo (documentación interna)
 Route::get('/diagrama', [DiagramController::class, 'index'])->middleware('auth')->name('diagram.index');
@@ -294,6 +296,7 @@ Route::post('sales/{sale}/clone', [SaleController::class, 'clone'])->middleware(
 Route::post('sales/{sale}/oce-media', [SaleController::class, 'uploadOceMedia'])->middleware('auth')->name('sales.oce-media');
 Route::post('sales/{sale}/invoice-media', [SaleController::class, 'uploadInvoiceMedia'])->middleware('auth')->name('sales.invoice-media');
 Route::post('sales/{sale}/invoice-documents/{document}/review', [SaleController::class, 'reviewInvoiceDocument'])->middleware('auth')->name('sales.invoice-document-review');
+Route::post('sales/{sale}/invoice-documents/{document}/delivery-review', [SaleController::class, 'markInvoiceDelivered'])->middleware('auth')->name('sales.invoice-document-delivery-review');
 Route::post('sales/{sale}/invoice-cancellation-requests', [SaleController::class, 'storeInvoiceCancellationRequest'])->middleware('auth')->name('sales.invoice-cancellation-requests.store');
 Route::delete('sales/{sale}/invoice-media/{media}', [SaleController::class, 'destroyInvoiceMedia'])->middleware('auth')->name('sales.invoice-media.destroy');
 Route::get('sales/{sale}/invoice-files/{media}/download', [SaleController::class, 'downloadInvoiceFile'])->middleware('auth')->name('sales.invoice-files.download-file');

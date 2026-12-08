@@ -15,19 +15,20 @@ class StockRepositionNotification extends Notification implements ShouldQueue
     /**
      * Create a new notification instance.
      */
-    public function __construct(public Collection $products)
+    public function __construct(public Collection $products, public bool $sendMail = true)
     {
         //
     }
 
     /**
-     * Get the notification's delivery channels.
+     * Get the notification's delivery channels. El correo se desactiva para los
+     * usuarios que comparten dirección con otro destinatario.
      *
      * @return array<int, string>
      */
     public function via(object $notifiable): array
     {
-        return ['database', 'mail'];
+        return $this->sendMail ? ['database', 'mail'] : ['database'];
     }
 
     /**

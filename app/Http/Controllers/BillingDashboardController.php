@@ -524,6 +524,15 @@ class BillingDashboardController extends Controller
             ]),
         ]);
 
+        // Un archivo nuevo en una factura timbrada exige que el vendedor vuelva
+        // a confirmar su entrega.
+        if ($document->type === SaleInvoiceDocument::TYPE_INVOICE) {
+            $document->update([
+                'delivery_reviewed_at' => null,
+                'delivery_reviewed_by_name' => null,
+            ]);
+        }
+
         Log::info("Archivo de factura #{$invoiceMedia->id} asignado al folio {$document->folio} de la órden #{$sale->id} por el usuario " . $request->user()->id);
 
         return back()->with('success', 'Archivo asignado al folio correctamente.');

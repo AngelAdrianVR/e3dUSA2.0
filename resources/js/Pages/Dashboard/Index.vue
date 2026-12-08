@@ -5,9 +5,26 @@
             <div class="font-sans text-gray-800 transition-colors duration-300 dark:text-gray-200">
                 <!-- Dashboard Grid -->
                 <div class="grid grid-cols-1 gap-5 lg:grid-cols-3 xl:grid-cols-4">
-                    <!-- Production Orders Chart -->
+                    <!-- Pendientes de facturación (sustituye a la gráfica de producción mientras existan) -->
                     <div class="lg:col-span-2 xl:col-span-3">
-                        <ProductionOrdersChart :theme="theme" />
+                        <PendingInvoiceReviews
+                            v-if="hasPendingInvoiceReviews && !showProductionChart"
+                            :items="pendingInvoiceReviews"
+                            @show-production="showProductionChart = true"
+                        />
+
+                        <div v-else>
+                            <div v-if="hasPendingInvoiceReviews" class="flex justify-end mb-2">
+                                <button
+                                    type="button"
+                                    class="px-4 py-2 text-sm font-medium rounded-lg bg-amber-500 text-white hover:bg-amber-600 transition-colors"
+                                    @click="showProductionChart = false">
+                                    <i class="fa-solid fa-file-circle-exclamation mr-1"></i>
+                                    Ver pendientes de facturación ({{ pendingInvoiceReviews.length }})
+                                </button>
+                            </div>
+                            <ProductionOrdersChart :theme="theme" />
+                        </div>
                     </div>
 
                     <!-- Columna Derecha -->
@@ -42,11 +59,13 @@
                     </div>
 
                     <!-- Employee Performance -->
-                    <div class="lg:col-span-2">
+                    <div v-if="performanceEnabled" class="lg:col-span-2">
                         <EmployeePerformance 
                             :production-performance="productionPerformance"
                             :sales-performance="salesPerformance"
                             :design-performance="designPerformance"
+                            :halos="performanceHalos"
+                            :performance-enabled="performanceEnabled"
                         />
                     </div>
                     
@@ -102,6 +121,7 @@ import NewsPanel from './Components/NewsPanel.vue';
 import OvertimeRequestPanel from './Components/OvertimeRequestPanel.vue';
 import AvailableSalesPanel from './Components/AvailableSalesPanel.vue';
 import PendingFollowUpSales from './Components/PendingFollowUpSales.vue';
+import PendingInvoiceReviews from './Components/PendingInvoiceReviews.vue';
 
 export default {
     components: {
@@ -119,6 +139,7 @@ export default {
         AvailableSalesPanel,
         OvertimeRequestPanel,
         PendingFollowUpSales,
+        PendingInvoiceReviews,
         WarehouseStatusChart,
         ProductionOrdersChart,
     },
@@ -137,9 +158,21 @@ export default {
         productionPerformance: Object,
         salesPerformance: Object,
         designPerformance: Object,
+        performanceHalos: {
+            type: Object,
+            default: () => ({}),
+        },
+        performanceEnabled: {
+            type: Boolean,
+            default: true,
+        },
         availableSales: Array,
         pendingOvertimeRequests: Array,
         pendingFollowUpSales: Array,
+        pendingInvoiceReviews: {
+            type: Array,
+            default: () => [],
+        },
         pendingFollowUpSort: {
             type: String,
             default: 'oldest',
@@ -148,6 +181,7 @@ export default {
     data() {
         return {
            isDark: true,
+           showProductionChart: false,
            showTaskModal: false,
            selectedTask: null,
            selectedProject: null,
@@ -158,6 +192,9 @@ export default {
     computed: {
         theme() {
             return this.isDark ? 'dark' : 'light';
+        },
+        hasPendingInvoiceReviews() {
+            return this.pendingInvoiceReviews.length > 0;
         },
         userRole() {
             return this.$page.props.auth?.user?.role;

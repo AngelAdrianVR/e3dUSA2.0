@@ -14,16 +14,18 @@ class LowStockSaleNotification extends Notification
 
     public function __construct(
         public Sale $sale,
-        public Collection $products
+        public Collection $products,
+        public bool $sendMail = true
     ) {
     }
 
     /**
-     * Se envía por correo y se guarda en la campana de notificaciones.
+     * Se envía por correo y se guarda en la campana de notificaciones. El correo
+     * se desactiva para los usuarios que comparten dirección con otro destinatario.
      */
     public function via(object $notifiable): array
     {
-        return ['database', 'mail'];
+        return $this->sendMail ? ['database', 'mail'] : ['database'];
     }
 
     public function toMail(object $notifiable): MailMessage
