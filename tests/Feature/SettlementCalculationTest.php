@@ -9,6 +9,8 @@ use App\Models\User;
 use App\Models\VacationLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 class SettlementCalculationTest extends TestCase
@@ -60,7 +62,13 @@ class SettlementCalculationTest extends TestCase
             'status' => 'Cerrada',
         ]);
 
-        $this->actingAs($user)
+        Role::findOrCreate('Super Administrador', 'web');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $admin = User::factory()->create();
+        $admin->assignRole('Super Administrador');
+
+        $this->actingAs($admin)
             ->get(route('users.settlement', $user))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page

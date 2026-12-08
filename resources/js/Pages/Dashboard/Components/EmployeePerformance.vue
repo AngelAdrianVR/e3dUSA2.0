@@ -1,8 +1,18 @@
 <template>
   <div class="dark:bg-gray-800 bg-white dark:text-gray-200 p-6 rounded-2xl shadow-lg h-full transition-colors duration-300 flex flex-col">
-    <div class="flex justify-between items-center mb-4">
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
       <h3 class="text-xl font-bold dark:text-white">Desempeño de Colaboradores</h3>
-      <span class="text-yellow-400 text-2xl animate-pulse">⭐</span>
+      <div class="flex items-center gap-2">
+        <Link
+          v-if="performanceEnabled"
+          :href="route('performance.hall-of-fame')"
+          class="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-indigo-500 via-fuchsia-500 to-amber-400 px-3 py-1.5 text-xs font-bold text-white shadow-md transition hover:brightness-110"
+        >
+          <i class="fa-solid fa-trophy"></i>
+          Sala de mejores empleados
+        </Link>
+        <span v-else class="text-yellow-400 text-2xl animate-pulse">⭐</span>
+      </div>
     </div>
 
     <div class="flex space-x-4 border-b border-gray-700 mb-4">
@@ -15,11 +25,18 @@
     <ul class="space-y-3.5 pr-2 overflow-y-auto flex-grow">
       <li v-for="(employee, index) in activeList" :key="employee.id" 
           @click="showDetails(employee)"
-          class="grid grid-cols-12 items-center gap-4 text-sm cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/50 p-1 rounded-md">
+          class="grid grid-cols-12 items-center gap-3 text-sm cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/50 p-1 rounded-md">
         <span class="col-span-1 text-center font-bold text-gray-400">{{ index + 1 }}</span>
-        <div class="col-span-5 flex items-center">
-          <span class="truncate" :class="{'font-bold text-lg': index === 0}">{{ employee.name }}</span>
-          <span v-if="getRankIcon(index)" class="ml-2 text-lg">{{ getRankIcon(index) }}</span>
+        <div class="col-span-5 flex items-center min-w-0">
+          <UserAvatar
+            :user="employee"
+            :halo="haloFor(employee)"
+            :category="activeTab"
+            :size="32"
+            class="mr-2"
+          />
+          <span class="truncate" :class="{ 'font-bold text-lg': index === 0 }">{{ employee.name }}</span>
+          <span v-if="getRankIcon(index)" class="ml-1 text-base">{{ getRankIcon(index) }}</span>
         </div>
         <span class="col-span-2 text-right font-semibold dark:text-white">
             {{ Math.round(employee.points).toLocaleString('es-MX') }}
@@ -39,17 +56,24 @@
 </template>
 
 <script>
+import { Link } from '@inertiajs/vue3';
 import PerformanceDetailModal from './PerformanceDetailModal.vue';
+import UserAvatar from '@/Components/MyComponents/UserAvatar.vue';
 
 export default {
     name: 'EmployeePerformance',
     components: {
+        Link,
+        UserAvatar,
         PerformanceDetailModal
     },
     props: {
         productionPerformance: { type: Array, default: () => [] },
         salesPerformance: { type: Array, default: () => [] },
-        designPerformance: { type: Array, default: () => [] }
+        designPerformance: { type: Array, default: () => [] },
+        // Halos del mes en curso: { [userId]: { medal, category, position } }
+        halos: { type: Object, default: () => ({}) },
+        performanceEnabled: { type: Boolean, default: true },
     },
     data() {
         return {
@@ -77,6 +101,11 @@ export default {
         }
     },
     methods: {
+        haloFor(employee) {
+            if (!this.performanceEnabled) return null;
+
+            return this.halos?.[employee.id] ?? null;
+        },
         showDetails(employee) {
             // Updated to open modal for any category that has details
             if (employee.details && employee.details.length > 0) {

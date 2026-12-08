@@ -1320,6 +1320,13 @@ class SaleController extends Controller
             return back()->with('success', 'Archivo(s) de pre-factura adjuntados correctamente.');
         }
 
+        // Al subir o reemplazar los archivos de una factura timbrada, el vendedor
+        // debe confirmar de nuevo que fue entregada y que es correcta.
+        $document?->update([
+            'delivery_reviewed_at' => null,
+            'delivery_reviewed_by_name' => null,
+        ]);
+
         if ($sale->user && (int) $sale->user->id !== (int) $user->id) {
             $reference = $documentFolio ? "la factura {$documentFolio} de la {$folio}" : "la factura timbrada de la {$folio}";
 
@@ -1407,19 +1414,33 @@ class SaleController extends Controller
             ]);
         }
 
-        $validated = $request->validate([
-            'action' => ['required', Rule::in(['accept', 'request_changes', 'request_stamping'])],
-            'reason' => ['nullable', 'string', 'min:5', 'max:1000', 'required_if:action,request_changes'],
-            'evidence' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240', 'required_if:action,request_changes'],
-        ], [
-            'action.in' => 'Acción de revisión no válida.',
-            'reason.required_if' => 'Escribe la justificación de los cambios solicitados.',
-            'reason.min' => 'La justificación debe tener al menos 5 caracteres.',
-            'evidence.required_if' => 'Adjunta la evidencia fotográfica (captura de WhatsApp, correo, etc.).',
-            'evidence.image' => 'La evidencia debe ser una imagen.',
-            'evidence.mimes' => 'La evidencia debe ser una imagen JPG, PNG o WEBP.',
-            'evidence.max' => 'La evidencia no debe superar los 10 MB.',
-        ]);
+        // La evidencia siempre se valida como arreglo (máximo 2 imágenes), pero
+        // se tolera una carga individual de clientes anteriores.
+        $evidenceFiles = $request->file('evidence');
+        $evidenceFiles = is_array($evidenceFiles)
+            ? array_values(array_filter($evidenceFiles))
+            : ($evidenceFiles ? [$evidenceFiles] : []);
+
+        $validated = Validator::make(
+            array_merge($request->except('evidence'), ['evidence' => $evidenceFiles]),
+            [
+                'action' => ['required', Rule::in(['accept', 'request_changes', 'request_stamping'])],
+                'reason' => ['nullable', 'string', 'min:5', 'max:1000', 'required_if:action,request_changes'],
+                'evidence' => ['nullable', 'array', 'max:2', 'required_if:action,accept,request_changes'],
+                'evidence.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            ],
+            [
+                'action.in' => 'Acción de revisión no válida.',
+                'reason.required_if' => 'Escribe la justificación de los cambios solicitados.',
+                'reason.min' => 'La justificación debe tener al menos 5 caracteres.',
+                'evidence.required_if' => 'Adjunta al menos una evidencia fotográfica para marcar la pre-factura como aceptada o solicitar cambios.',
+                'evidence.array' => 'La evidencia debe enviarse como imágenes.',
+                'evidence.max' => 'Puedes adjuntar como máximo 2 imágenes de evidencia.',
+                'evidence.*.image' => 'La evidencia debe ser una imagen.',
+                'evidence.*.mimes' => 'La evidencia debe ser una imagen JPG, PNG o WEBP.',
+                'evidence.*.max' => 'Cada imagen de evidencia no debe superar los 10 MB.',
+            ]
+        )->validate();
 
         $action = $validated['action'];
 
@@ -1474,15 +1495,20 @@ class SaleController extends Controller
 
         $document->update($updates);
 
-        // La evidencia corresponde siempre a la última solicitud de cambios de este folio.
-        $sale->clearInvoiceDocumentEvidence($documentFolio);
-        if ($action === 'request_changes') {
-            $sale->addMediaFromRequest('evidence')
-                ->withCustomProperties(array_merge([
-                    'folio' => $documentFolio,
-                    'document_type' => SaleInvoiceDocument::TYPE_PRE_INVOICE,
-                ], $this->uploaderProperties()))
-                ->toMediaCollection('pre_invoice_review_evidence');
+        // La evidencia corresponde siempre a la última revisión de este folio y
+        // se conserva como respaldo de la aceptación o de los cambios pedidos.
+        // Al solicitar el timbrado no se reemplaza la evidencia ya registrada.
+        if (in_array($action, ['accept', 'request_changes'], true)) {
+            $sale->clearInvoiceDocumentEvidence($documentFolio);
+
+            foreach ($evidenceFiles as $evidenceFile) {
+                $sale->addMedia($evidenceFile)
+                    ->withCustomProperties(array_merge([
+                        'folio' => $documentFolio,
+                        'document_type' => SaleInvoiceDocument::TYPE_PRE_INVOICE,
+                    ], $this->uploaderProperties()))
+                    ->toMediaCollection('pre_invoice_review_evidence');
+            }
         }
 
         // Se notifica a todo el personal que puede ver la sección de facturación,
@@ -1495,6 +1521,51 @@ class SaleController extends Controller
         Log::info("Revisión de pre-factura {$documentFolio} ({$action}) registrada en la órden #{$sale->id} por el usuario {$user->id}");
 
         return back()->with('success', $successMessage);
+    }
+
+    /**
+     * El vendedor confirma que una factura timbrada fue entregada al cliente y
+     * que sus datos son correctos. Mientras no se registre, la factura aparece
+     * como pendiente de revisión en el dashboard.
+     */
+    public function markInvoiceDelivered(Request $request, Sale $sale, SaleInvoiceDocument $document)
+    {
+        $user = Auth::user();
+
+        $canReview = (int) $sale->user_id === (int) $user->id
+            || $user->hasAnyPermission(['Editar ordenes de venta', 'Ver todas las ventas']);
+
+        abort_unless(
+            $canReview,
+            403,
+            'Solo el vendedor de la orden puede confirmar la entrega de la factura.'
+        );
+
+        abort_unless(
+            (int) $document->sale_id === (int) $sale->id && $document->type === SaleInvoiceDocument::TYPE_INVOICE,
+            404
+        );
+
+        if ($document->isCancelled()) {
+            return back()->withErrors([
+                'invoice' => 'La factura está cancelada y no requiere confirmación de entrega.',
+            ]);
+        }
+
+        if (! $sale->hasInvoiceFiles($document->folio)) {
+            return back()->withErrors([
+                'invoice' => 'La factura aún no tiene archivos cargados para confirmar su entrega.',
+            ]);
+        }
+
+        $document->update([
+            'delivery_reviewed_at' => now(),
+            'delivery_reviewed_by_name' => $user->name,
+        ]);
+
+        Log::info("Entrega de factura {$document->folio} confirmada en la órden #{$sale->id} por el usuario {$user->id}");
+
+        return back()->with('success', 'Factura marcada como entregada y correcta.');
     }
 
     /**

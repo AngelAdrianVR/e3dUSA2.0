@@ -13,7 +13,6 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Notification;
 
 class CheckLowStockAndNotifyJob implements ShouldQueue
 {
@@ -83,9 +82,19 @@ class CheckLowStockAndNotifyJob implements ShouldQueue
                     })
                     ->get();
 
-                if ($users->isNotEmpty()) {
-                    Notification::send($users, new LowStockSaleNotification($this->sale, $lowStockProducts));
-                }
+                // Se envía un solo correo por dirección: cuando varios usuarios
+                // comparten correo, solo el primero lo recibe y los demás
+                // conservan la notificación en la campana.
+                $users->groupBy(fn (User $user) => $this->normalizeEmail($user->email) ?: 'user:' . $user->id)
+                    ->each(function ($group) use ($lowStockProducts) {
+                        $group->values()->each(function (User $user, int $index) use ($lowStockProducts) {
+                            $user->notify(new LowStockSaleNotification(
+                                $this->sale,
+                                $lowStockProducts,
+                                $index === 0
+                            ));
+                        });
+                    });
 
                 // Correos adicionales de áreas clave que no necesariamente tienen
                 // un usuario con rol dentro del sistema.
@@ -96,10 +105,16 @@ class CheckLowStockAndNotifyJob implements ShouldQueue
                     'gerencia.admon@emblemas3d.com',
                 ];
 
-                $emails = array_values(array_diff(
-                    array_unique($extraEmails),
-                    $users->pluck('email')->filter()->unique()->all()
-                ));
+                $userEmailKeys = $users->pluck('email')
+                    ->filter()
+                    ->map(fn ($email) => $this->normalizeEmail($email))
+                    ->unique();
+
+                $emails = collect($extraEmails)
+                    ->filter(fn ($email) => !$userEmailKeys->contains($this->normalizeEmail($email)))
+                    ->unique(fn ($email) => $this->normalizeEmail($email))
+                    ->values()
+                    ->all();
 
                 if (!empty($emails)) {
                     Mail::to($emails)->send(new LowStockNotificationMail($this->sale, $lowStockProducts));
@@ -115,5 +130,10 @@ class CheckLowStockAndNotifyJob implements ShouldQueue
         } else {
             Log::info("La orden #{$this->sale->id} fue procesada pero ningún producto llegó a su límite de stock mínimo.");
         }
+    }
+
+    private function normalizeEmail(?string $email): string
+    {
+        return mb_strtolower(trim((string) $email));
     }
 }

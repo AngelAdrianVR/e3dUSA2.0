@@ -17,6 +17,7 @@ import axios from 'axios';
 import { useNavigation } from '@/Composables/useNavigation.js';
 import MobileNavLink from '@/Components/MyComponents/MobileNavLink.vue';
 import AiLogoButton from "@/Components/MyComponents/AiLogoButton.vue";
+import UserAvatar from "@/Components/MyComponents/UserAvatar.vue";
 
 defineProps({
     title: String,
@@ -683,7 +684,11 @@ onUnmounted(() => {
                     <div class="p-4 border-t border-gray-200 dark:border-zinc-800">
                          <div class="flex items-center px-4">
                             <div v-if="$page.props.jetstream.managesProfilePhotos" class="shrink-0 me-3">
-                                <img class="size-10 rounded-full object-cover" :src="$page.props.auth.user.profile_photo_url" :alt="$page.props.auth.user.name">
+                                <UserAvatar
+                                    :user="$page.props.auth.user"
+                                    :halo="$page.props.auth.user.performance_halo"
+                                    :size="40"
+                                />
                             </div>
                             <div>
                                 <div class="font-medium text-base text-gray-800 dark:text-gray-200">

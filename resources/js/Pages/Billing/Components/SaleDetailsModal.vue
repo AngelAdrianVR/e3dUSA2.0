@@ -406,21 +406,6 @@
                             <p>
                                 Solicitado por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}
                             </p>
-                            <div v-if="evidenceForDocument(pair.preInvoice).length">
-                                <span class="font-bold uppercase">Evidencia:</span>
-                                <div class="flex flex-wrap gap-2 mt-1">
-                                    <el-image
-                                        v-for="file in evidenceForDocument(pair.preInvoice)"
-                                        :key="file.id"
-                                        :src="file.original_url"
-                                        :preview-src-list="evidenceForDocument(pair.preInvoice).map((item) => item.original_url)"
-                                        :initial-index="evidenceForDocument(pair.preInvoice).findIndex((item) => item.id === file.id)"
-                                        :preview-teleported="true"
-                                        fit="cover"
-                                        class="size-16 rounded border border-amber-300 dark:border-amber-700 cursor-pointer"
-                                    />
-                                </div>
-                            </div>
                         </div>
                         <p v-else-if="pair.preInvoice.status === 'Aceptada'" class="text-[11px] text-blue-700 dark:text-blue-300 mt-2">
                             Aceptada por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}.
@@ -431,6 +416,23 @@
                         <p v-else class="text-[11px] text-gray-500 dark:text-gray-400 mt-2">
                             El vendedor puede aceptar, solicitar cambios o timbrado desde los detalles de la orden.
                         </p>
+
+                        <!-- Evidencia de la revisión: se conserva visible sin importar el estado. -->
+                        <div v-if="evidenceForDocument(pair.preInvoice).length" class="mt-2 rounded border border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-700/40 p-2">
+                            <span class="text-[10px] font-bold uppercase text-gray-500 dark:text-gray-400">Evidencia de la aceptación / revisión</span>
+                            <div class="flex flex-wrap gap-2 mt-1">
+                                <el-image
+                                    v-for="file in evidenceForDocument(pair.preInvoice)"
+                                    :key="file.id"
+                                    :src="file.original_url"
+                                    :preview-src-list="evidenceForDocument(pair.preInvoice).map((item) => item.original_url)"
+                                    :initial-index="evidenceForDocument(pair.preInvoice).findIndex((item) => item.id === file.id)"
+                                    :preview-teleported="true"
+                                    fit="cover"
+                                    class="size-16 rounded border border-gray-300 dark:border-slate-500 cursor-pointer"
+                                />
+                            </div>
+                        </div>
                     </div>
 
                     <div v-else class="rounded-lg border border-dashed border-gray-300 dark:border-slate-600 p-3 text-xs text-gray-500 dark:text-gray-400 flex items-center justify-center text-center">

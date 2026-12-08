@@ -68,7 +68,10 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $otherBilling = $this->makeBillingUser();
 
         $this->actingAs($seller)
-            ->post(route('sales.invoice-document-review', [$sale, $document]), ['action' => 'accept'])
+            ->post(route('sales.invoice-document-review', [$sale, $document]), [
+                'action' => 'accept',
+                'evidence' => [UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG))],
+            ])
             ->assertSessionHasNoErrors();
 
         $this->assertSame(SaleInvoiceDocument::STATUS_ACCEPTED, $document->fresh()->status);
@@ -82,6 +85,100 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $this->assertSame(SaleInvoiceDocument::STATUS_STAMPING_REQUESTED, $document->fresh()->status);
         $this->assertSame('Pendiente Timbrado', $sale->fresh()->billing_status);
         $this->assertNotNull($document->fresh()->stamping_requested_at);
+
+        // La evidencia de la aceptación se conserva al solicitar el timbrado.
+        $this->assertCount(1, $sale->fresh()->getMedia('pre_invoice_review_evidence'));
+    }
+
+    public function test_accepting_a_pre_invoice_requires_at_least_one_evidence_image(): void
+    {
+        [$sale, $document, $seller] = $this->makeSaleWithPreInvoice();
+        $this->attachPreInvoiceFile($sale, $document->folio);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-document-review', [$sale, $document]), ['action' => 'accept'])
+            ->assertSessionHasErrors(['evidence']);
+
+        $this->assertNull($document->fresh()->status);
+    }
+
+    public function test_accepting_a_pre_invoice_stores_up_to_two_evidence_images(): void
+    {
+        [$sale, $document, $seller] = $this->makeSaleWithPreInvoice();
+        $this->attachPreInvoiceFile($sale, $document->folio);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-document-review', [$sale, $document]), [
+                'action' => 'accept',
+                'evidence' => [
+                    UploadedFile::fake()->createWithContent('evidencia-1.png', base64_decode(self::PNG)),
+                    UploadedFile::fake()->createWithContent('evidencia-2.png', base64_decode(self::PNG)),
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(SaleInvoiceDocument::STATUS_ACCEPTED, $document->fresh()->status);
+        $this->assertCount(2, $sale->fresh()->getMedia('pre_invoice_review_evidence'));
+    }
+
+    public function test_accepting_a_pre_invoice_rejects_more_than_two_evidence_images(): void
+    {
+        [$sale, $document, $seller] = $this->makeSaleWithPreInvoice();
+        $this->attachPreInvoiceFile($sale, $document->folio);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-document-review', [$sale, $document]), [
+                'action' => 'accept',
+                'evidence' => [
+                    UploadedFile::fake()->createWithContent('evidencia-1.png', base64_decode(self::PNG)),
+                    UploadedFile::fake()->createWithContent('evidencia-2.png', base64_decode(self::PNG)),
+                    UploadedFile::fake()->createWithContent('evidencia-3.png', base64_decode(self::PNG)),
+                ],
+            ])
+            ->assertSessionHasErrors(['evidence']);
+
+        $this->assertNull($document->fresh()->status);
+    }
+
+    public function test_seller_can_confirm_a_stamped_invoice_was_delivered_and_correct(): void
+    {
+        [$sale, $preInvoice, $seller] = $this->makeSaleWithPreInvoice();
+
+        $invoice = $sale->addInvoiceDocument('F-200', $preInvoice);
+        $sale->addMedia(UploadedFile::fake()->create('factura.pdf', 50, 'application/pdf'))
+            ->withCustomProperties(['folio' => 'F-200', 'document_type' => SaleInvoiceDocument::TYPE_INVOICE])
+            ->toMediaCollection('invoice_pdf');
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-document-delivery-review', [$sale, $invoice]))
+            ->assertSessionHasNoErrors();
+
+        $invoice->refresh();
+        $this->assertNotNull($invoice->delivery_reviewed_at);
+        $this->assertSame($seller->name, $invoice->delivery_reviewed_by_name);
+    }
+
+    public function test_uploading_new_stamped_invoice_files_resets_the_delivery_confirmation(): void
+    {
+        [$sale, $preInvoice, $seller] = $this->makeSaleWithPreInvoice();
+        $billing = $this->makeBillingUser();
+
+        $invoice = $sale->addInvoiceDocument('F-200', $preInvoice);
+        $invoice->update([
+            'delivery_reviewed_at' => now(),
+            'delivery_reviewed_by_name' => $seller->name,
+        ]);
+
+        $this->actingAs($billing)
+            ->post(route('sales.invoice-media', $sale), [
+                'invoice_kind' => 'invoice',
+                'document_id' => $invoice->id,
+                'invoice_pdf' => [UploadedFile::fake()->create('factura.pdf', 100, 'application/pdf')],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull($invoice->fresh()->delivery_reviewed_at);
+        $this->assertNull($invoice->fresh()->delivery_reviewed_by_name);
     }
 
     public function test_requesting_changes_stores_the_reason_and_evidence_for_that_folio(): void
@@ -192,7 +289,10 @@ class BillingPreInvoiceWorkflowTest extends TestCase
 
         // La segunda pre-factura conserva su proceso de revisión independiente.
         $this->actingAs($seller)
-            ->post(route('sales.invoice-document-review', [$sale, $second]), ['action' => 'accept'])
+            ->post(route('sales.invoice-document-review', [$sale, $second]), [
+                'action' => 'accept',
+                'evidence' => [UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG))],
+            ])
             ->assertSessionHasNoErrors();
 
         $this->assertSame(SaleInvoiceDocument::STATUS_ACCEPTED, $second->fresh()->status);

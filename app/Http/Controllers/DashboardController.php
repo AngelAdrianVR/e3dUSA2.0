@@ -20,8 +20,10 @@ use App\Models\Quote;
 use App\Models\Requisition;
 use App\Models\RequisitionShipment;
 use App\Models\Sale;
+use App\Models\SaleInvoiceDocument;
 use App\Models\SampleTracking;
 use App\Models\User;
+use App\Services\EmployeePerformanceService;
 use App\Support\RequisitionPermissions;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -485,8 +487,131 @@ class DashboardController extends Controller
             'designPerformance' => $designPerformance,
             'availableSales' => $availableSales,
             'pendingOvertimeRequests' => $pendingOvertimeRequests,
+            'pendingInvoiceReviews' => $this->pendingInvoiceReviews($authUser),
+            ...$this->performanceProps(),
         ]);
 
+    }
+
+    /**
+     * Halos y medallas del mes en curso para el componente de desempeño.
+     *
+     * @return array{performanceEnabled:bool,performanceHalos:array<int, array<string, mixed>>}
+     */
+    private function performanceProps(): array
+    {
+        $performance = app(EmployeePerformanceService::class);
+
+        if (! $performance->enabled()) {
+            return ['performanceEnabled' => false, 'performanceHalos' => []];
+        }
+
+        $performance->syncCurrentMonthIfStale();
+
+        return [
+            'performanceEnabled' => true,
+            'performanceHalos' => $performance->avatarHalosForMonth(now()->startOfMonth()),
+        ];
+    }
+
+    /**
+     * Pre-facturas subidas que el vendedor aún no acepta y facturas timbradas
+     * que todavía no confirma como entregadas y correctas. Las acciones se
+     * realizan desde el detalle de la orden de venta.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function pendingInvoiceReviews(?User $user): array
+    {
+        if (! $user) {
+            return [];
+        }
+
+        $sales = Sale::query()
+            ->where('user_id', $user->id)
+            ->whereNotIn('status', ['Pendiente', 'Cancelada'])
+            ->whereHas('invoiceDocuments', function ($query) {
+                $query->where(function ($query) {
+                    $query->where(function ($preInvoice) {
+                        $preInvoice->where('type', SaleInvoiceDocument::TYPE_PRE_INVOICE)
+                            ->whereNull('status');
+                    })->orWhere(function ($invoice) {
+                        $invoice->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+                            ->whereNull('delivery_reviewed_at')
+                            ->where(function ($status) {
+                                $status->whereNull('status')
+                                    ->orWhere('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+                            });
+                    });
+                });
+            })
+            ->with(['contact:id,name', 'branch:id,name', 'invoiceDocuments', 'media'])
+            ->latest('updated_at')
+            ->limit(50)
+            ->get();
+
+        $items = collect();
+
+        foreach ($sales as $sale) {
+            $media = $sale->media;
+            $hasFiles = fn (string $folio, array $collections) => $media
+                ->whereIn('collection_name', $collections)
+                ->contains(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio);
+
+            $activeInvoices = $sale->invoiceDocuments
+                ->where('type', SaleInvoiceDocument::TYPE_INVOICE)
+                ->where('status', '!=', SaleInvoiceDocument::STATUS_CANCELLED);
+
+            foreach ($sale->invoiceDocuments as $document) {
+                $isPreInvoice = $document->type === SaleInvoiceDocument::TYPE_PRE_INVOICE;
+
+                if ($isPreInvoice) {
+                    if ($document->status !== null) {
+                        continue;
+                    }
+
+                    if (! $hasFiles($document->folio, ['pre_invoice_pdf', 'pre_invoice_xml'])) {
+                        continue;
+                    }
+
+                    // Si la pre-factura ya fue reemplazada por una factura timbrada
+                    // con archivos, ya no requiere aprobación.
+                    $alreadyStamped = $activeInvoices
+                        ->where('pre_invoice_document_id', $document->id)
+                        ->contains(fn ($invoice) => $hasFiles($invoice->folio, ['invoice_pdf', 'invoice_xml']));
+
+                    if ($alreadyStamped) {
+                        continue;
+                    }
+                } else {
+                    if ($document->isDeliveryReviewed() || $document->isCancelled()) {
+                        continue;
+                    }
+
+                    if (! $hasFiles($document->folio, ['invoice_pdf', 'invoice_xml'])) {
+                        continue;
+                    }
+                }
+
+                $items->push([
+                    'id' => ($isPreInvoice ? 'pre-' : 'invoice-') . $document->id,
+                    'document_id' => $document->id,
+                    'sale_id' => $sale->id,
+                    'folio' => ($sale->type === 'muestra' ? 'OM-' : 'OV-') . $sale->id,
+                    'document_folio' => $document->folio,
+                    'kind' => $isPreInvoice ? 'pre_invoice' : 'invoice',
+                    'kind_label' => $isPreInvoice ? 'Pre-factura por aprobar' : 'Factura por confirmar',
+                    'client' => $sale->contact?->name,
+                    'branch' => $sale->branch?->name,
+                    'updated_at' => $document->updated_at?->toIso8601String(),
+                ]);
+            }
+        }
+
+        return $items
+            ->sortByDesc('updated_at')
+            ->values()
+            ->all();
     }
 
     /**
@@ -529,19 +654,35 @@ class DashboardController extends Controller
                     'amount' => '$' . number_format($sale->total_amount, 2) . ' ' . $sale->currency,
                 ])->all();
 
-                return ['id' => $user->id, 'name' => $user->name, 'points' => round($totalPoints), 'details' => $dailyDetails, 'weekly_tasks' => $formattedSales, 'type' => 'sales'];
+                return ['id' => $user->id, 'name' => $user->name, 'profile_photo_url' => $user->profile_photo_url, 'points' => round($totalPoints), 'details' => $dailyDetails, 'weekly_tasks' => $formattedSales, 'type' => 'sales'];
             })->filter()->sortByDesc('points')->values();
         }
 
         if ($roleName === 'Diseñador' || $roleName === 'Jefe de Diseño') {
-            $weeklyDesigns = DesignOrder::where('status', 'Terminada')->whereNotNull('finished_at')->whereBetween('finished_at', [$startOfWeek, $endOfWeek])->select('id', 'designer_id', 'order_title', 'finished_at')->get();
+            $performance = app(EmployeePerformanceService::class);
+            $weeklyDesigns = DesignOrder::with('pauses')
+                ->where('status', 'Terminada')
+                ->whereNotNull('started_at')
+                ->whereNotNull('finished_at')
+                ->whereBetween('finished_at', [$startOfWeek, $endOfWeek])
+                ->select('id', 'designer_id', 'order_title', 'started_at', 'finished_at', 'due_date')
+                ->get();
             $designsByUser = $weeklyDesigns->groupBy('designer_id');
 
-            return $users->map(function ($user) use ($designsByUser, $startOfWeek, $endOfWeek) {
-                $userDesigns = $designsByUser->get($user->id, collect());
+            return $users->map(function ($user) use ($designsByUser, $startOfWeek, $endOfWeek, $performance) {
+                $userDesigns = $designsByUser->get($user->id, collect())
+                    ->sortBy(fn ($design) => Carbon::parse($design->finished_at)->timestamp);
                 if ($userDesigns->isEmpty()) return null;
 
-                $totalPoints = $userDesigns->count() * 50;
+                // Los primeros diseños del día reciben el bono completo de rapidez.
+                $finishedPerDay = [];
+                $totalPoints = $userDesigns->sum(function ($design) use (&$finishedPerDay, $performance) {
+                    $day = Carbon::parse($design->finished_at)->format('Y-m-d');
+                    $finishedPerDay[$day] = ($finishedPerDay[$day] ?? 0) + 1;
+
+                    return $performance->designOrderPoints($design, $finishedPerDay[$day] <= 2);
+                });
+
                 $designsByDay = $userDesigns->groupBy(fn($design) => Carbon::parse($design->finished_at)->format('Y-m-d'));
                 $dailyDetails = [];
 
@@ -557,7 +698,7 @@ class DashboardController extends Controller
                     'date' => Carbon::parse($design->finished_at)->isoFormat('ddd, D MMM HH:mm'),
                 ])->all();
 
-                return ['id' => $user->id, 'name' => $user->name, 'points' => $totalPoints, 'details' => $dailyDetails, 'weekly_tasks' => $formattedDesigns, 'type' => 'design'];
+                return ['id' => $user->id, 'name' => $user->name, 'profile_photo_url' => $user->profile_photo_url, 'points' => $totalPoints, 'details' => $dailyDetails, 'weekly_tasks' => $formattedDesigns, 'type' => 'design'];
             })->filter()->sortByDesc('points')->values();
         }
 
@@ -610,7 +751,7 @@ class DashboardController extends Controller
                     ];
                 })->all();
 
-                return ['id' => $user->id, 'name' => $user->name, 'points' => round($totalPoints), 'details' => $dailyDetails, 'weekly_tasks' => $formattedTasks, 'type' => 'production'];
+                return ['id' => $user->id, 'name' => $user->name, 'profile_photo_url' => $user->profile_photo_url, 'points' => round($totalPoints), 'details' => $dailyDetails, 'weekly_tasks' => $formattedTasks, 'type' => 'production'];
             })->sortByDesc('points')->values();
         }
 

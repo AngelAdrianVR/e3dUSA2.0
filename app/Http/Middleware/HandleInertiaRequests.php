@@ -203,6 +203,7 @@ class HandleInertiaRequests extends Middleware
             Setting::ALLOW_DUPLICATE_CONTACTS => false,
             Setting::ALLOW_MULTIPLE_INVOICE_FILES => true,
             Setting::AI_ASSISTANT_ENABLED => true,
+            Setting::PERFORMANCE_FEATURES_ENABLED => true,
         ];
 
         if ($user) {
@@ -218,7 +219,18 @@ class HandleInertiaRequests extends Middleware
                 Setting::AI_ASSISTANT_ENABLED => array_key_exists(Setting::AI_ASSISTANT_ENABLED, $settingValues)
                     ? (bool) $settingValues[Setting::AI_ASSISTANT_ENABLED]
                     : true,
+                Setting::PERFORMANCE_FEATURES_ENABLED => array_key_exists(Setting::PERFORMANCE_FEATURES_ENABLED, $settingValues)
+                    ? (bool) $settingValues[Setting::PERFORMANCE_FEATURES_ENABLED]
+                    : true,
             ];
+        }
+
+        // --- Halo de desempeño del usuario autenticado (avatar global) ---
+        $performanceHalo = null;
+        if ($user && $settings[Setting::PERFORMANCE_FEATURES_ENABLED]) {
+            $performance = app(\App\Services\EmployeePerformanceService::class);
+            $performance->syncCurrentMonthIfStale();
+            $performanceHalo = $performance->haloForUser($user, now()->startOfMonth());
         }
 
         return array_merge(parent::share($request), [
@@ -229,6 +241,8 @@ class HandleInertiaRequests extends Middleware
                     'email' => $user->email,
                     'permissions' => $user->getAllPermissions()->pluck('name'),
                     'profile_photo_url' => $user->profile_photo_url,
+                    'performance_halo' => $performanceHalo,
+                    'is_vip' => $user->hasRole('Super Administrador'),
                     'notifications' => $user->notifications()->latest()->take(30)->get()
                         ->map(fn ($notification) => NotificationCategories::serialize($notification))
                         ->values(),

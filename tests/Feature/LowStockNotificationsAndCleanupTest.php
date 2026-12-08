@@ -86,6 +86,69 @@ class LowStockNotificationsAndCleanupTest extends TestCase
         $this->assertSame('/sales/' . $sale->id, $data['url']);
     }
 
+    public function test_low_stock_notification_sends_only_one_email_per_address(): void
+    {
+        Mail::fake();
+        Queue::fake();
+
+        Role::findOrCreate('Almacenista', 'web');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        // Dirección compartida por dos usuarios activos; coincide con uno de los
+        // correos adicionales para poder medir los envíos con exactitud.
+        $sharedEmail = 'asistente.director@emblemas3d.com';
+
+        $first = User::factory()->create(['email' => $sharedEmail, 'is_active' => true]);
+        $second = User::factory()->create(['email' => mb_strtoupper($sharedEmail), 'is_active' => true]);
+        $first->assignRole('Almacenista');
+        $second->assignRole('Almacenista');
+
+        $seller = User::factory()->create(['is_active' => true]);
+        $brand = Brand::create(['name' => 'Test Brand']);
+
+        $product = Product::create([
+            'name' => 'Producto compartido',
+            'product_type' => 'catalogo',
+            'code' => 'TEST-SHARED-EMAIL',
+            'brand_id' => $brand->id,
+            'min_quantity' => 5,
+        ]);
+
+        $product->storages()->create(['quantity' => 1]);
+
+        $sale = Sale::create([
+            'user_id' => $seller->id,
+            'type' => 'venta',
+            'status' => 'Pendiente',
+        ]);
+
+        SaleProduct::create([
+            'sale_id' => $sale->id,
+            'product_id' => $product->id,
+            'quantity' => 1,
+            'price' => 100,
+        ]);
+
+        (new CheckLowStockAndNotifyJob($sale))->handle();
+
+        foreach ([$first, $second] as $user) {
+            $this->assertDatabaseHas('notifications', [
+                'notifiable_id' => $user->id,
+                'notifiable_type' => User::class,
+                'type' => LowStockSaleNotification::class,
+            ]);
+        }
+
+        // Los correos de notificación no se registran como mailables en el fake,
+        // pero el correo adicional a las áreas clave sí. Solo debe enviarse una
+        // vez, sin importar cuántos usuarios compartan la dirección.
+        Mail::assertSentCount(1);
+
+        $notification = new LowStockSaleNotification($sale, collect());
+        $this->assertSame(['database', 'mail'], $notification->via($first));
+        $this->assertSame(['database'], (new LowStockSaleNotification($sale, collect(), false))->via($second));
+    }
+
     public function test_clear_notifications_route_deletes_only_notifications_older_than_30_days(): void
     {
         $user = User::factory()->create();

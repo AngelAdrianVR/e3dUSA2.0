@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\VacationLog;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
@@ -48,9 +49,13 @@ class UserController extends Controller
             // Importante: mantiene los parámetros de búsqueda en los enlaces de paginación
             ->withQueryString();
 
+        $performance = app(\App\Services\EmployeePerformanceService::class);
+        $performance->syncCurrentMonthIfStale();
+
         return inertia('User/Index', [
             'users' => $users,
             'filters' => $filters, // Pasamos los filtros a la vista
+            'performanceHalos' => $performance->avatarHalosForMonth(now()->startOfMonth()),
         ]);
     }
 
@@ -65,6 +70,17 @@ class UserController extends Controller
 
     public function show(User $user)
     {
+        // Solo los Super Administradores pueden consultar perfiles ajenos; el
+        // resto de los usuarios únicamente puede ver su propio perfil.
+        $authUser = Auth::user();
+        $canManage = (bool) $authUser?->hasRole('Super Administrador');
+
+        abort_unless(
+            $canManage || (int) $authUser?->id === (int) $user->id,
+            403,
+            'Solo puedes consultar tu propio perfil.'
+        );
+
         $user->load('employeeDetail.bonuses', 'employeeDetail.discounts', 'roles');
 
         $vacationLogs = collect();
@@ -117,6 +133,10 @@ class UserController extends Controller
                 'available' => $totalVacations,
                 'taken' => abs($takenVacations),
             ],
+            'performance_medals' => app(\App\Services\EmployeePerformanceService::class)->medalsForUser($user),
+            'performance_halo' => app(\App\Services\EmployeePerformanceService::class)->haloForUser($user, now()->startOfMonth()),
+            // El perfil es de solo lectura salvo para Super Administradores.
+            'canManage' => $canManage,
             'age' => number_format($age, 0),
             'seniority' => number_format($seniority, 2),
         ]);
@@ -127,6 +147,18 @@ class UserController extends Controller
      */
     public function settlement(User $user)
     {
+        // El finiquito contiene información salarial sensible: solo lo consulta
+        // quien administra al personal.
+        $authUser = Auth::user();
+        $canViewSettlements = (bool) $authUser?->hasRole('Super Administrador')
+            || (bool) $authUser?->getAllPermissions()->contains('name', 'Editar personal');
+
+        abort_unless(
+            $canViewSettlements,
+            403,
+            'No tienes permiso para consultar finiquitos.'
+        );
+
         $user->load('employeeDetail');
 
         if (!$user->employeeDetail || !$user->employeeDetail->join_date) {
@@ -309,7 +341,7 @@ class UserController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users',
+            'email' => 'required|string|email|max:255',
             'password' => ['required', Rules\Password::defaults()],
             'role' => 'required|string|exists:roles,name',
             'job_position' => 'required|string|max:255',

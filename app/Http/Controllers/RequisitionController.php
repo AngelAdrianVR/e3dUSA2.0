@@ -1290,7 +1290,13 @@ class RequisitionController extends Controller
         $payload = $notification->toArray($superAdmins->first());
 
         try {
-            Mail::to($superAdmins->pluck('email')->all())
+            $emails = $superAdmins->pluck('email')
+                ->filter()
+                ->unique(fn ($email) => mb_strtolower(trim($email)))
+                ->values()
+                ->all();
+
+            Mail::to($emails)
                 ->send(new RequisitionNotificationMail(
                     requisition: $requisition,
                     title: $payload['title'] ?? 'Actualización de requisición',

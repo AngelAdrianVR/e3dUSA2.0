@@ -43,3 +43,6 @@ Schedule::command('notifications:clear-old')->daily()->at('01:00');
 Schedule::command('app:stock-reposition')->weeklyOn(5, '01:00');
 // Notifica diariamente a los responsables de tareas de proyectos que están a 3 días o menos de vencer (o vencidas).
 Schedule::command('app:notify-due-project-tasks')->dailyAt('07:00');
+
+// Mantiene actualizadas las medallas de desempeño del mes en curso y cierra el mes anterior.
+Schedule::command('performance:sync-awards')->dailyAt('23:50');

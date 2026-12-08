@@ -323,6 +323,17 @@ class Sale extends Model implements HasMedia, Auditable
     }
 
     /**
+     * Indica si una factura timbrada ya tiene archivos PDF/XML cargados.
+     */
+    public function hasInvoiceFiles(string $folio): bool
+    {
+        return $this->media()
+            ->whereIn('collection_name', ['invoice_pdf', 'invoice_xml'])
+            ->get()
+            ->contains(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio);
+    }
+
+    /**
      * Indica si ya se subió al menos un archivo de una factura timbrada. Cuando
      * esto sucede, la pre-factura ya no admite cambios ni solicitudes.
      */

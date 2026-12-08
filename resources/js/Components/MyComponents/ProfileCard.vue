@@ -21,10 +21,12 @@
         <!-- Contenedor para la foto de perfil y la información del usuario -->
         <div class="p-6 pt-0 text-center">
             <!-- Foto de perfil, se superpone sobre el header -->
-            <figure class="absolute left-[calc(50%-3.5rem)] top-10 h-28 w-28 rounded-full ring-4 ring-white dark:ring-zinc-900">
-                <img :src="$page.props.auth.user.profile_photo_url" 
-                     class="h-28 w-28 rounded-full object-cover"
-                     alt="Foto de perfil">
+            <figure class="absolute left-[calc(50%-3.5rem)] top-10">
+                <UserAvatar
+                    :user="$page.props.auth.user"
+                    :halo="$page.props.auth.user.performance_halo"
+                    :size="112"
+                />
             </figure>
 
             <!-- Nombre y Puesto -->
@@ -33,6 +35,14 @@
                 <!-- NOTA: Asegúrate de que `employee_detail.job_position` esté disponible en las props de tu página -->
                 <p class="text-sm text-zinc-500 dark:text-gray-400">{{ $page.props.auth.user.employee_detail?.job_position ?? 'Puesto no asignado' }}</p>
                 <p class="text-sm text-zinc-500 dark:text-gray-400">Rol: {{ $page.props.auth.user.role }}</p>
+
+                <Link
+                    :href="route('users.show', $page.props.auth.user.id)"
+                    class="mt-3 inline-flex items-center gap-2 rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white shadow transition-colors hover:bg-indigo-700"
+                >
+                    <i class="fa-solid fa-id-badge"></i>
+                    Ver mi perfil
+                </Link>
             </div>
 
             <!-- Separador -->
@@ -90,11 +100,13 @@
 
 <script>
 import { Link } from "@inertiajs/vue3"
+import UserAvatar from './UserAvatar.vue';
 
 export default {
     emits: ['close'],
     components: {
         Link,
+        UserAvatar,
     },
     methods: {
         logout() {
