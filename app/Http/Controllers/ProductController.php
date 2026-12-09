@@ -79,6 +79,15 @@ class ProductController extends Controller
                   ->orWhere('material', 'LIKE', "%{$searchTerm}%")
                   ->orWhereHas('brand', function ($brandQuery) use ($searchTerm) {
                       $brandQuery->where('name', 'LIKE', "%{$searchTerm}%");
+                  })
+                  // Si el término coincide con una variante/personalización, se muestra
+                  // su producto padre (el index solo lista productos base).
+                  ->orWhereHas('variants', function ($variantQuery) use ($searchTerm) {
+                      $variantQuery->where(function ($v) use ($searchTerm) {
+                          $v->where('name', 'LIKE', "%{$searchTerm}%")
+                            ->orWhere('code', 'LIKE', "%{$searchTerm}%")
+                            ->orWhere('id', 'LIKE', "%{$searchTerm}%");
+                      });
                   });
             });
         }

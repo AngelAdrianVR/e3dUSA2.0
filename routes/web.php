@@ -288,6 +288,7 @@ Route::put('quotes/{quote}/payment-terms-notice', [QuoteController::class, 'upda
 
 // ------- CRM(Ordenes de venta Routes)  ---------
 Route::resource('sales', SaleController::class)->middleware('auth');
+Route::post('sales/{sale}/sync-quote', [SaleController::class, 'syncQuote'])->middleware('auth')->name('sales.sync-quote');
 Route::get('sales/{sale}/timeline', [SaleController::class, 'timeline'])->middleware('auth')->name('sales.timeline');
 Route::post('sales/{sale}/testigos', [SaleController::class, 'storeTestigo'])->middleware('auth')->name('sales.testigos.store');
 Route::delete('sales/{sale}/testigos/{media}', [SaleController::class, 'destroyTestigo'])->middleware('auth')->name('sales.testigos.destroy');

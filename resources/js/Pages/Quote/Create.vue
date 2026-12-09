@@ -15,7 +15,7 @@
 
         <!-- Formulario principal -->
         <div ref="formContainer" class="py-7">
-            <div class="max-w-[60rem] mx-auto sm:px-6 lg:px-8">
+            <div class="max-w-[72rem] mx-auto sm:px-6 lg:px-8">
                 <div class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-3 md:p-9 relative">
                     
                     <form @submit.prevent="store">
@@ -282,17 +282,24 @@
                                                     <el-image
                                                         v-if="variant.media?.length"
                                                         :src="variant.media[0].original_url"
-                                                        :preview-src-list="[variant.media[0].original_url]"
-                                                        :preview-teleported="true"
                                                         fit="cover"
-                                                        class="w-full h-full cursor-zoom-in"
-                                                        @click.stop
+                                                        class="w-full h-full"
                                                     />
+                                                    <button
+                                                        v-if="variant.media?.length"
+                                                        type="button"
+                                                        @click.stop="openVariantImage(variant)"
+                                                        title="Ver imagen ampliada"
+                                                        aria-label="Ver imagen ampliada"
+                                                        class="absolute top-1.5 right-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white shadow transition-colors hover:bg-black/75"
+                                                    >
+                                                        <i class="fa-solid fa-magnifying-glass-plus pointer-events-none text-xs"></i>
+                                                    </button>
                                                     <div v-else class="w-full h-full flex items-center justify-center">
                                                         <i class="fa-solid fa-image text-gray-400 text-3xl"></i>
                                                     </div>
                                                 </div>
-                                                <p class="text-[11px] font-bold text-center text-gray-700 dark:text-gray-300 leading-tight w-full line-clamp-2" :title="variant.name">{{ variant.name }}</p>
+                                                <p class="text-[11px] font-bold text-center text-gray-700 dark:text-gray-300 leading-tight w-full break-words">{{ variant.name }}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -791,6 +798,14 @@
             @updated="handleClientPriceUpdated"
         />
 
+        <!-- Visor ampliado de la imagen de la personalización -->
+        <el-image-viewer
+            v-if="variantPreviewUrl"
+            :url-list="[variantPreviewUrl]"
+            :teleported="true"
+            @close="variantPreviewUrl = null"
+        />
+
     </AppLayout>
 </template>
 
@@ -861,6 +876,7 @@ export default {
             selectedVariantId: null,
             availableVariants: [],
             variantSearchQuery: '', // <- Nueva variable para la búsqueda
+            variantPreviewUrl: null, // URL de la imagen que se muestra ampliada
             // Fuente de productos en el selector: 'all' (todos) o 'client' (solo del cliente)
             productSource: 'all',
 
@@ -1118,6 +1134,13 @@ export default {
                 this.currentProduct.id = variant.id; // Cotizar la variante
             }
             this.getProductData();
+        },
+
+        openVariantImage(variant) {
+            const url = variant?.media?.[0]?.original_url;
+            if (url) {
+                this.variantPreviewUrl = url;
+            }
         },
 
         store() {

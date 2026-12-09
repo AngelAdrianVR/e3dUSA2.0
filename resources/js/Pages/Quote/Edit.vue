@@ -15,7 +15,7 @@
 
         <!-- Formulario principal -->
         <div ref="formContainer" class="py-7">
-            <div class="max-w-[60rem] mx-auto sm:px-6 lg:px-8">
+            <div class="max-w-[72rem] mx-auto sm:px-6 lg:px-8">
                 <div class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-3 md:p-9 relative">
                     
                     <form @submit.prevent="update">
@@ -227,7 +227,7 @@
                                             </span>
                                         </div>
                                         <el-select @change="handleBaseProductChange" v-model="selectedBaseProductId" filterable placeholder="Buscar producto base" class="w-full md:w-1/2" no-data-text="Sin productos disponibles">
-                                            <el-option class="!w-96" v-for="product in selectableBaseProducts" 
+                                            <el-option class="!w-[500px]" v-for="product in selectableBaseProducts" 
                                                 :key="product.id" 
                                                 :label="`${product.name} (${product.code})`" 
                                                 :value="product.id"
@@ -281,17 +281,24 @@
                                                     <el-image
                                                         v-if="variant.media?.length"
                                                         :src="variant.media[0].original_url"
-                                                        :preview-src-list="[variant.media[0].original_url]"
-                                                        :preview-teleported="true"
                                                         fit="cover"
-                                                        class="w-full h-full cursor-zoom-in"
-                                                        @click.stop
+                                                        class="w-full h-full"
                                                     />
+                                                    <button
+                                                        v-if="variant.media?.length"
+                                                        type="button"
+                                                        @click.stop="openVariantImage(variant)"
+                                                        title="Ver imagen ampliada"
+                                                        aria-label="Ver imagen ampliada"
+                                                        class="absolute top-1.5 right-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white shadow transition-colors hover:bg-black/75"
+                                                    >
+                                                        <i class="fa-solid fa-magnifying-glass-plus pointer-events-none text-xs"></i>
+                                                    </button>
                                                     <div v-else class="w-full h-full flex items-center justify-center">
                                                         <i class="fa-solid fa-image text-gray-400 text-3xl"></i>
                                                     </div>
                                                 </div>
-                                                <p class="text-[11px] font-bold text-center text-gray-700 dark:text-gray-300 leading-tight w-full line-clamp-2" :title="variant.name">{{ variant.name }}</p>
+                                                <p class="text-[11px] font-bold text-center text-gray-700 dark:text-gray-300 leading-tight w-full break-words">{{ variant.name }}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -446,6 +453,58 @@
                                             </button>
                                         </template>
                                     </div>
+                                </div>
+
+                                <!-- --- COMPONENTES Y CAPACIDAD DE PRODUCCIÓN --- -->
+                                <div v-if="currentProduct.components?.length && !currentProduct.is_custom" class="lg:col-span-full mt-4 pt-4 border-t border-gray-300 dark:border-slate-800">
+                                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-end mb-3 gap-2">
+                                        <h4 class="text-sm font-semibold text-gray-800 dark:text-gray-200">Componentes para Producción</h4>
+
+                                        <!-- INDICADOR DE CAPACIDAD DE PRODUCCIÓN -->
+                                        <div class="text-xs px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-300 dark:border-indigo-700 shadow-sm flex items-center">
+                                            <i class="fa-solid fa-boxes-stacked mr-2"></i>
+                                            <span>
+                                                Capacidad Máxima de Producción:
+                                                <strong class="text-sm ml-1">{{ formatQuantity(maxProducibleQuantity) }}</strong> sets
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <ul class="space-y-2">
+                                        <li v-for="component in currentProduct.components" :key="component.id" class="flex items-center justify-between text-sm p-2 rounded-lg bg-white dark:bg-slate-800 shadow-sm">
+                                            <div class="flex items-center space-x-3">
+                                                <figure
+                                                    class="relative flex items-center justify-center size-12 min-w-12 rounded-lg border border-gray-200 dark:border-slate-900 overflow-hidden shadow-sm bg-gray-50 dark:bg-slate-700">
+                                                    <img v-if="component.media?.length"
+                                                        :src="component.media[0]?.original_url"
+                                                        alt="Imagen del componente"
+                                                        class="rounded-lg w-full h-full object-cover"
+                                                    >
+                                                    <div v-else class="flex flex-col items-center justify-center text-gray-400 dark:text-slate-500">
+                                                        <i class="fa-solid fa-image"></i>
+                                                    </div>
+                                                </figure>
+                                                <div>
+                                                    <p class="font-medium text-gray-900 dark:text-gray-100">{{ component.name }}</p>
+                                                    <p class="text-xs text-gray-500 dark:text-gray-400">Requerido: {{ component.pivot.quantity }} {{ component.measure_unit }}</p>
+                                                    <p class="text-[11px] text-gray-400 mt-0.5">Stock Mínimo: {{ component.min_quantity?.toLocaleString() ?? 0 }} {{ component.measure_unit }}</p>
+                                                </div>
+                                            </div>
+                                            <div class="flex items-center space-x-3 text-right">
+                                                <div v-if="(component.storages[0]?.quantity ?? 0) < component.min_quantity" class="text-yellow-500" title="El stock está por debajo del mínimo requerido">
+                                                    <i class="fa-solid fa-circle-exclamation text-lg"></i>
+                                                </div>
+                                                <span class="font-bold text-base" :class="{
+                                                    'text-red-500': (component.storages[0]?.quantity ?? 0) == 0,
+                                                    'text-yellow-500': (component.storages[0]?.quantity ?? 0) > 0 && (component.storages[0]?.quantity ?? 0) < component.min_quantity,
+                                                    'text-green-500 dark:text-green-400': (component.storages[0]?.quantity ?? 0) >= component.min_quantity
+                                                }">
+                                                    {{ formatNumber(component.storages[0]?.quantity) ?? 0 }}
+                                                    <span class="font-normal text-xs text-gray-500 dark:text-gray-400">en stock</span>
+                                                </span>
+                                            </div>
+                                        </li>
+                                    </ul>
                                 </div>
 
                                 <div v-if="currentProduct.id || currentProduct.is_custom" class="col-span-full flex space-x-2 items-center">
@@ -694,6 +753,14 @@
             @updated="handleClientPriceUpdated"
         />
 
+        <!-- Visor ampliado de la imagen de la personalización -->
+        <el-image-viewer
+            v-if="variantPreviewUrl"
+            :url-list="[variantPreviewUrl]"
+            :teleported="true"
+            @close="variantPreviewUrl = null"
+        />
+
     </AppLayout>
 </template>
 
@@ -762,6 +829,7 @@ export default {
             selectedVariantId: null,
             availableVariants: [],
             variantSearchQuery: '', // <- Búsqueda de variantes
+            variantPreviewUrl: null, // URL de la imagen que se muestra ampliada
             // Fuente de productos en el selector: 'all' (todos) o 'client' (solo del cliente)
             productSource: 'all',
 
@@ -825,6 +893,19 @@ export default {
         quote: Object, // Trae todo el modelo cargado con $quote->load('quoteProducts.media', 'quoteProducts.product.media')
     },
     computed: {
+        // Cantidad máxima que se puede fabricar con el stock actual de los componentes.
+        maxProducibleQuantity() {
+            if (!this.currentProduct.components?.length) return 0;
+
+            const limits = this.currentProduct.components.map(component => {
+                const stock = Number(component.storages?.[0]?.quantity || 0);
+                const required = Number(component.pivot?.quantity || 1);
+                if (required === 0) return Infinity;
+                return Math.floor(stock / required);
+            });
+
+            return Math.min(...limits);
+        },
         // Antigüedad del precio de referencia del cliente (semáforo como en el drawer de productos del cliente).
         clientPriceAge() {
             const history = this.currentProduct.price_history ?? [];
@@ -1013,6 +1094,13 @@ export default {
             this.getProductData();
         },
 
+        openVariantImage(variant) {
+            const url = variant?.media?.[0]?.original_url;
+            if (url) {
+                this.variantPreviewUrl = url;
+            }
+        },
+
         update() {
             this.form.receiver = this.receiver_prefix + this.receiver_name.trim();
             if (this.isToolingCostRequired) {
@@ -1038,6 +1126,8 @@ export default {
         },
         addProduct() {
             const productToAdd = { ...this.currentProduct };
+            // Los componentes solo se usan para la vista previa de capacidad, no se envían.
+            delete productToAdd.components;
             
             // Si es un producto nuevo, forzar que no sea resurtido
             if (productToAdd.is_custom) {
@@ -1095,6 +1185,7 @@ export default {
             
             this.variantSearchQuery = ''; // Reiniciar la búsqueda al editar
             this.editIndex = index;
+            this.loadProductComponents();
             this.$refs.formProducts.scrollIntoView({ behavior: 'smooth' });
         },
         deleteProduct(index) {
@@ -1130,6 +1221,9 @@ export default {
                 has_customization: false,
                 base_price: null,
                 show_image: true,
+                components: [],
+                min_quantity: null,
+                max_quantity: null,
             };
             this.selectedBaseProductId = null;
             this.selectedVariantId = null;
@@ -1232,6 +1326,20 @@ export default {
                     this.currentProduct.storages = productData.storages;
                     this.currentProduct.base_price = productData.base_price;
                     this.currentProduct.unit_price = productData.base_price;
+                    this.currentProduct.min_quantity = productData.min_quantity;
+                    this.currentProduct.max_quantity = productData.max_quantity;
+
+                    // Los componentes del padre aplican también a sus variantes/personalizaciones.
+                    let components = productData.components || [];
+                    if (components.length === 0 && this.selectedBaseProductId && this.selectedBaseProductId !== this.currentProduct.id) {
+                        try {
+                            const parentResponse = await axios.get(route('products.get-media', this.selectedBaseProductId));
+                            components = parentResponse.data.product.components || [];
+                        } catch (e) {
+                            console.error('No se pudieron cargar los componentes del padre.');
+                        }
+                    }
+                    this.currentProduct.components = components;
 
                     const clientProduct = this.clientProducts.find(p => p.id === this.currentProduct.id);
                     if (clientProduct) {
@@ -1253,6 +1361,27 @@ export default {
                 ElMessage.error('No se pudo cargar la información del producto')
             } finally {
                 this.loadingProductData = false;
+            }
+        },
+        async loadProductComponents() {
+            if (!this.currentProduct.id || this.currentProduct.is_custom) {
+                this.currentProduct.components = [];
+                return;
+            }
+
+            try {
+                const response = await axios.get(route('products.get-media', this.currentProduct.id));
+                let components = response.data.product.components || [];
+
+                if (components.length === 0 && this.selectedBaseProductId && this.selectedBaseProductId !== this.currentProduct.id) {
+                    const parentResponse = await axios.get(route('products.get-media', this.selectedBaseProductId));
+                    components = parentResponse.data.product.components || [];
+                }
+
+                this.currentProduct.components = components;
+            } catch (error) {
+                console.error('No se pudieron cargar los componentes del producto.');
+                this.currentProduct.components = [];
             }
         },
         async fetchCatalogProducts() {

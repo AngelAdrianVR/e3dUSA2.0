@@ -25,6 +25,7 @@ class SaleStockService
     {
         $sale->load([
             'saleProducts.product.storages',
+            'saleProducts.product.parent.storages',
             'saleProducts.product.components.storages',
             'saleProducts.product.parent.components.storages',
         ]);
@@ -40,10 +41,22 @@ class SaleStockService
 
             $quantity = (float) $saleProduct->quantity;
 
-            if ($isSale) {
-                $this->applyFinishedProduct($sale, $saleProduct, $product, $quantity);
-            } else {
+            if (!$isSale) {
                 // En órdenes de stock el producto terminado es lo que se va a producir.
+                $saleProduct->update(['quantity_to_produce' => $quantity]);
+                $this->applyComponents($sale, $saleProduct, $product, $quantity, $isSale);
+
+                continue;
+            }
+
+            // Las personalizaciones (variantes) no manejan stock propio: se usa el del padre.
+            $stockProduct = $this->stockProductFor($product);
+
+            if ($product->actual_components->isEmpty()) {
+                $this->applyFinishedProduct($sale, $saleProduct, $stockProduct, $quantity);
+            } else {
+                // Productos con componentes (llavero + medallón): se descuentan los
+                // componentes, no el producto terminado.
                 $saleProduct->update(['quantity_to_produce' => $quantity]);
             }
 
@@ -61,6 +74,7 @@ class SaleStockService
     {
         $sale->load([
             'saleProducts.product.storages',
+            'saleProducts.product.parent.storages',
             'saleProducts.product.components.storages',
             'saleProducts.product.parent.components.storages',
             'saleProducts.shortages',
@@ -79,9 +93,12 @@ class SaleStockService
             $shortages = $saleProduct->shortages;
 
             if ($isSale) {
+                // Las personalizaciones revierten el stock de su producto padre.
+                $stockProduct = $this->stockProductFor($product);
+
                 // Adeudos de producto terminado de esta línea (los productos compuestos no los generan).
                 $finishedShortages = $shortages
-                    ->where('product_id', $product->id)
+                    ->where('product_id', $stockProduct->id)
                     ->where('is_component', false);
 
                 // Si existen adeudos registrados se usa lo que sigue pendiente; si no existen
@@ -91,18 +108,33 @@ class SaleStockService
                     ? round(max($quantity - (float) $finishedShortages->sum('quantity_pending'), 0), 2)
                     : round(max($quantity - (float) $saleProduct->quantity_to_produce, 0), 2);
 
-                $storage = $product->storages->first();
+                $storage = $stockProduct->storages->first();
 
                 if ($takenFromStock > 0 && $storage) {
                     $storage->increment('quantity', $takenFromStock);
 
                     StockMovement::record([
-                        'product_id' => $product->id,
+                        'product_id' => $stockProduct->id,
                         'storage_id' => $storage->id,
                         'quantity_change' => $takenFromStock,
                         'type' => 'Entrada',
                         'notes' => "Reversión por Orden de venta #{$sale->id}",
                     ]);
+                } elseif ($finishedShortages->isNotEmpty() && $storage) {
+                    // El producto no tenía existencias: lo descontado fue un adeudo. Se
+                    // registra el movimiento en ceros para dejar rastro de la reversión
+                    // sin alterar el stock real.
+                    $pending = round((float) $finishedShortages->sum('quantity_pending'), 2);
+
+                    if ($pending > 0) {
+                        StockMovement::record([
+                            'product_id' => $stockProduct->id,
+                            'storage_id' => $storage->id,
+                            'quantity_change' => 0,
+                            'type' => 'Entrada',
+                            'notes' => "Reversión de adeudo ({$pending} pza) por Orden de venta #{$sale->id} (sin existencias en stock)",
+                        ]);
+                    }
                 }
             }
 
@@ -129,11 +161,43 @@ class SaleStockService
                         'type' => 'Entrada',
                         'notes' => "Reversión de material para Orden #{$sale->id}",
                     ]);
+                } elseif ($componentShortages->isNotEmpty() && $componentStorage) {
+                    // Componente sin existencias: solo se revierte el adeudo.
+                    $pending = round((float) $componentShortages->sum('quantity_pending'), 2);
+
+                    if ($pending > 0) {
+                        StockMovement::record([
+                            'product_id' => $component->id,
+                            'storage_id' => $componentStorage->id,
+                            'quantity_change' => 0,
+                            'type' => 'Entrada',
+                            'notes' => "Reversión de adeudo de componente ({$pending} pza) para Orden #{$sale->id} (sin existencias en stock)",
+                        ]);
+                    }
                 }
             }
         }
 
         StockShortage::where('sale_id', $sale->id)->delete();
+    }
+
+    /**
+     * Producto que resguarda el stock de una línea de la orden.
+     *
+     * Las personalizaciones (productos con `parent_id`) no manejan inventario
+     * propio: su existencia vive en el producto padre (p. ej. el llavero virgen).
+     */
+    private function stockProductFor(Product $product): Product
+    {
+        if ($product->parent_id) {
+            $product->loadMissing('parent');
+
+            if ($product->parent) {
+                return $product->parent;
+            }
+        }
+
+        return $product;
     }
 
     private function applyFinishedProduct(Sale $sale, SaleProduct $saleProduct, Product $product, float $quantity): void
