@@ -40,6 +40,51 @@
                 </el-select>
             </div>
             
+            <!-- Aviso: la cotización de origen tiene una versión más reciente -->
+            <div
+                v-if="quoteUpdate"
+                class="order-last sm:order-none w-full sm:flex-1 sm:max-w-3xl sm:mx-4"
+            >
+                <div class="relative overflow-hidden rounded-xl border border-amber-300 bg-gradient-to-r from-amber-50 via-orange-50 to-amber-100 px-3 py-2 shadow-sm shadow-amber-500/10 dark:border-amber-500/40 dark:from-amber-500/15 dark:via-orange-500/10 dark:to-amber-500/15">
+                    <div class="flex items-center gap-3">
+                        <span class="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-500 text-white shadow-md shadow-amber-500/40">
+                            <span class="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-60"></span>
+                            <i class="fa-solid fa-pen-to-square relative"></i>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                            <p class="text-[13px] font-bold leading-snug text-amber-900 dark:text-amber-100">
+                                La cotización de esta orden de venta ha sido editada. ¿Deseas actualizar la orden?
+                            </p>
+                            <p class="text-[11px] leading-tight text-amber-700 dark:text-amber-300/90">
+                                Versión {{ quoteUpdate.current_version }} → {{ quoteUpdate.latest_version }}
+                                <span v-if="quoteUpdate.new_products?.length">
+                                    · {{ quoteUpdate.new_products.length }} producto(s) por vincular
+                                </span>
+                                <span
+                                    v-if="quoteUpdate.removed_products?.length"
+                                    :title="quoteUpdate.removed_products.map(p => p.name).join(', ')"
+                                >
+                                    · {{ quoteUpdate.removed_products.length }} producto(s) se quitarán
+                                </span>
+                                <span v-if="sale.authorized_at" class="font-semibold">
+                                    · retira la autorización (candado) para actualizar
+                                </span>
+                            </p>
+                        </div>
+                        <button
+                            v-if="canSyncQuote"
+                            type="button"
+                            @click="startQuoteSync"
+                            :disabled="syncingQuote"
+                            class="shrink-0 inline-flex items-center gap-2 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-400 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                            <i :class="syncingQuote ? 'fa-solid fa-circle-notch fa-spin' : (sale.authorized_at ? 'fa-solid fa-lock' : 'fa-solid fa-rotate')"></i>
+                            <span>{{ syncingQuote ? 'Actualizando…' : 'Actualizar orden' }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <div class="flex items-center space-x-2 dark:text-white">
                 <el-tooltip v-if="sale.authorized_at === null && $page.props.auth.user.permissions.includes('Autorizar ordenes de venta')" content="Autorizar Órden" placement="top">
                     <button @click="authorize" class="size-9 flex items-center justify-center rounded-lg bg-green-300 hover:bg-green-400 dark:bg-green-800 dark:hover:bg-green-700 transition-colors">
@@ -1375,6 +1420,57 @@
             </template>
         </el-dialog>
 
+        <!-- Modal: productos nuevos de la cotización que deben vincularse al cliente -->
+        <el-dialog v-model="showQuoteUpdateModal" title="Productos nuevos en la cotización" width="640px" append-to-body>
+            <div class="space-y-4">
+                <p class="text-sm text-gray-600 dark:text-gray-300">
+                    La nueva versión de la cotización incluye productos que aún no están vinculados al cliente.
+                    Para actualizar la orden es necesario vincularlos a su catálogo.
+                </p>
+
+                <div class="max-h-72 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 dark:divide-slate-700 dark:border-slate-700">
+                    <div
+                        v-for="item in quoteUpdate?.new_products || []"
+                        :key="item.quote_product_id"
+                        class="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                        <div class="min-w-0">
+                            <p class="truncate text-sm font-semibold text-gray-800 dark:text-white">{{ item.name }}</p>
+                            <p class="text-xs text-gray-500 dark:text-gray-400">
+                                <span v-if="item.code">{{ item.code }} · </span>
+                                {{ item.quantity }} pza(s) · ${{ Number(item.unit_price).toFixed(2) }}
+                            </p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <el-tag v-if="item.is_custom" type="warning" size="small" effect="dark">Nuevo en catálogo</el-tag>
+                            <el-select
+                                v-if="item.is_custom"
+                                v-model="customBrands[item.quote_product_id]"
+                                filterable
+                                placeholder="Marca *"
+                                size="small"
+                                class="!w-44"
+                            >
+                                <el-option v-for="brand in quoteUpdate?.brands || []" :key="brand.id" :label="brand.name" :value="brand.id" />
+                            </el-select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <template #footer>
+                <el-button @click="cancelQuoteUpdate">Cancelar</el-button>
+                <el-button
+                    type="warning"
+                    :disabled="!canConfirmQuoteUpdate"
+                    :loading="syncingQuote"
+                    @click="syncQuoteOrder(true)"
+                >
+                    Vincular productos y actualizar
+                </el-button>
+            </template>
+        </el-dialog>
+
         <!-- Modal: la orden autorizada no se puede editar -->
         <AuthorizedOrderLockedModal
             :show="showEditBlockedModal"
@@ -1440,6 +1536,10 @@ export default {
             type: Object,
             default: null,
         },
+        quoteUpdate: {
+            type: Object,
+            default: null,
+        },
     },
     data() {
         return {
@@ -1452,6 +1552,10 @@ export default {
             showEditBlockedModal: false,
             showUnauthorizeModal: false,
             processingUnauthorize: false,
+            // Sincronización con la última versión de la cotización
+            showQuoteUpdateModal: false,
+            syncingQuote: false,
+            customBrands: {},
             saleSteps: ['Autorizada', 'En Proceso', 'En Producción', 'Preparando Envío', 'Enviada'],
             stockSteps: ['Autorizada', 'En Proceso', 'En Producción', 'Stock Terminado'],
             // Estatus posibles del seguimiento de muestra (para las OV de muestra/regalo)
@@ -1768,6 +1872,21 @@ export default {
         canUploadInvoiceFiles() {
             return this.$page.props.auth.user?.permissions?.includes('Crear facturas') ?? false;
         },
+        // Aplicar la cotización: quien puede editar órdenes o el dueño de la orden.
+        canSyncQuote() {
+            const user = this.$page.props.auth.user;
+            const permissions = user?.permissions ?? [];
+
+            return permissions.includes('Editar ordenes de venta')
+                || permissions.includes('Crear ordenes de venta')
+                || Number(this.sale.user_id) === Number(user?.id);
+        },
+        // Los productos capturados a mano en la cotización necesitan marca para registrarse.
+        canConfirmQuoteUpdate() {
+            const pendingCustom = (this.quoteUpdate?.new_products || []).filter((item) => item.is_custom);
+
+            return pendingCustom.every((item) => !!this.customBrands[item.quote_product_id]);
+        },
         allowMultipleInvoiceFiles() {
             return this.$page.props.settings?.allow_multiple_invoice_files ?? true;
         },
@@ -1903,6 +2022,51 @@ export default {
                 return;
             }
             this.$inertia.visit(route('sales.edit', this.sale.id));
+        },
+        // --- Sincronización con la última versión de la cotización ---
+        startQuoteSync() {
+            if (!this.quoteUpdate || this.syncingQuote) return;
+
+            // Igual que la edición: una orden autorizada está bloqueada y primero
+            // hay que retirar la autorización (candado) para poder actualizarla.
+            if (this.sale.authorized_at) {
+                this.showEditBlockedModal = true;
+                return;
+            }
+
+            if ((this.quoteUpdate.new_products || []).length) {
+                this.customBrands = {};
+                this.quoteUpdate.new_products
+                    .filter((item) => item.is_custom)
+                    .forEach((item) => { this.customBrands[item.quote_product_id] = null; });
+                this.showQuoteUpdateModal = true;
+                return;
+            }
+
+            this.syncQuoteOrder(false);
+        },
+        cancelQuoteUpdate() {
+            this.showQuoteUpdateModal = false;
+        },
+        syncQuoteOrder(linkNewProducts) {
+            this.syncingQuote = true;
+
+            router.post(route('sales.sync-quote', this.sale.id), {
+                link_new_products: linkNewProducts,
+                custom_brands: linkNewProducts ? this.customBrands : {},
+            }, {
+                preserveScroll: true,
+                onSuccess: () => {
+                    this.showQuoteUpdateModal = false;
+                    ElMessage.success('La orden se actualizó con la última versión de la cotización.');
+                },
+                onError: (errors) => {
+                    ElMessage.error(errors?.link_new_products || errors?.quote || errors?.generic_error || 'No se pudo actualizar la orden.');
+                },
+                onFinish: () => {
+                    this.syncingQuote = false;
+                },
+            });
         },
         handleImageError(event) {
             const img = event.target;

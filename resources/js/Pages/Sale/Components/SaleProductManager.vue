@@ -97,11 +97,21 @@
                              :class="['cursor-pointer border rounded-xl p-2 transition-all shadow-sm hover:shadow-md flex flex-col items-center justify-between', selectedVariantId === variant.id ? 'border-primary ring-2 ring-primary bg-blue-50 dark:bg-blue-900/20' : 'border-gray-200 dark:border-slate-700 hover:border-primary/50 bg-white dark:bg-slate-800']">
                             <div class="w-full aspect-square mb-2 rounded-lg overflow-hidden relative group bg-gray-100 dark:bg-slate-700">
                                 <img v-if="variant.media?.length" :src="variant.media[0].original_url" class="w-full h-full object-cover" />
+                                <button
+                                    v-if="variant.media?.length"
+                                    type="button"
+                                    @click.stop="openVariantImage(variant)"
+                                    title="Ver imagen ampliada"
+                                    aria-label="Ver imagen ampliada"
+                                    class="absolute top-1.5 right-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/55 text-white shadow transition-colors hover:bg-black/75"
+                                >
+                                    <i class="fa-solid fa-magnifying-glass-plus pointer-events-none text-xs"></i>
+                                </button>
                                 <div v-else class="w-full h-full flex items-center justify-center">
                                     <i class="fa-solid fa-image text-gray-400 text-3xl"></i>
                                 </div>
                             </div>
-                            <p class="text-[11px] font-bold text-center text-gray-700 dark:text-gray-300 leading-tight w-full line-clamp-2" :title="variant.name">{{ variant.name }}</p>
+                            <p class="text-[11px] font-bold text-center text-gray-700 dark:text-gray-300 leading-tight w-full break-words">{{ variant.name }}</p>
                         </div>
                     </div>
                 </div>
@@ -431,6 +441,14 @@
             </li>
         </ul>
     </div>
+
+    <!-- Visor ampliado de la imagen de la personalización -->
+    <el-image-viewer
+        v-if="variantPreviewUrl"
+        :url-list="[variantPreviewUrl]"
+        :teleported="true"
+        @close="variantPreviewUrl = null"
+    />
 </template>
 
 <script>
@@ -485,6 +503,7 @@ export default {
             selectedVariantId: null,
             availableVariants: [],
             variantSearchQuery: '',
+            variantPreviewUrl: null, // URL de la imagen que se muestra ampliada
             editIndex: null,
             loadingProductData: false,
             assigningBaseProduct: false,
@@ -620,6 +639,12 @@ export default {
                 this.currentProduct.id = variant.id;
             }
             this.getProductData();
+        },
+        openVariantImage(variant) {
+            const url = variant?.media?.[0]?.original_url;
+            if (url) {
+                this.variantPreviewUrl = url;
+            }
         },
         /**
          * Asigna el producto base al cliente cuando solo sus personalizaciones

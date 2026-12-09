@@ -15,7 +15,7 @@
 
         <!-- Formulario principal -->
         <div ref="formContainer" class="py-7">
-            <div class="max-w-4xl mx-auto sm:px-6 lg:px-8">
+            <div class="max-w-[72rem] mx-auto sm:px-6 lg:px-8">
                 <div class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-3 md:p-9 relative">
                     <!-- Overlay de bloqueo mientras redirige -->
                     <div v-if="isRedirecting" class="absolute inset-0 z-50 flex items-center justify-center bg-white/70 dark:bg-slate-900/80 backdrop-blur-sm rounded-lg">

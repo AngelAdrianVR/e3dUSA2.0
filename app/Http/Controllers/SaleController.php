@@ -22,6 +22,7 @@ use App\Notifications\SaleAuthorizedNotification;
 use App\Notifications\SaleBillingUpdateNotification;
 use App\Services\BranchGroupService;
 use App\Services\MuestraProductService;
+use App\Services\SaleQuoteUpdateService;
 use App\Services\SaleStockService;
 use App\Services\SaleTestigoService;
 use App\Services\SaleTimelineService;
@@ -53,7 +54,8 @@ class SaleController extends Controller
 
     public function __construct(
         private BranchGroupService $branchGroups,
-        private SaleStockService $saleStock
+        private SaleStockService $saleStock,
+        private SaleQuoteUpdateService $quoteUpdates
     ) {
     }
 
@@ -707,7 +709,69 @@ class SaleController extends Controller
             'products' => $products,
             'suggestedShippingRates' => (new ShippingRateSuggestionService())->forSale($sale),
             'linkedSampleTracking' => SampleTracking::where('sale_id', $sale->id)->select('id', 'name', 'status', 'will_be_returned')->first(),
+            // Aviso cuando la cotización de origen ya tiene una versión más reciente.
+            'quoteUpdate' => $this->quoteUpdates->status($sale),
         ]);
+    }
+
+    /**
+     * Actualiza la Orden de Venta con la última versión de su cotización.
+     *
+     * Solo se sincronizan productos/cantidades, herramental, flete y notas. La
+     * autorización de la orden se conserva tal cual (nombre y fecha originales).
+     */
+    public function syncQuote(Request $request, Sale $sale)
+    {
+        $user = $request->user();
+
+        $canEdit = $user->hasAnyPermission(['Editar ordenes de venta', 'Crear ordenes de venta'])
+            || (int) $sale->user_id === (int) $user->id;
+
+        abort_unless($canEdit, 403, 'No tienes permiso para actualizar esta orden de venta.');
+
+        $validated = $request->validate([
+            'link_new_products' => 'nullable|boolean',
+            'custom_brands' => 'nullable|array',
+            'custom_brands.*' => 'nullable|exists:brands,id',
+        ]);
+
+        // Si la autorización se retiró solo para editar, al sincronizar se vuelve a
+        // autorizar automáticamente (mismo comportamiento que al guardar la edición).
+        $reauthAfterSync = (bool) $sale->authorization_withdrawn_for_edit;
+
+        $summary = $this->quoteUpdates->sync(
+            $sale,
+            $user,
+            (bool) ($validated['link_new_products'] ?? false),
+            $validated['custom_brands'] ?? []
+        );
+
+        if ($reauthAfterSync) {
+            $this->reauthorizeAfterEdit($sale->fresh());
+        }
+
+        $message = 'Orden actualizada con la cotización más reciente';
+
+        if ($summary['added_products'] > 0) {
+            $message .= ": {$summary['added_products']} producto(s) agregado(s)";
+        }
+        if ($summary['updated_products'] > 0) {
+            $message .= ", {$summary['updated_products']} actualizado(s)";
+        }
+        if ($summary['removed_products'] > 0) {
+            $message .= ", {$summary['removed_products']} retirado(s)";
+        }
+        if ($summary['linked_products'] > 0) {
+            $message .= ". {$summary['linked_products']} producto(s) vinculado(s) al cliente";
+        }
+
+        if ($reauthAfterSync) {
+            $message .= '. La orden se autorizó de nuevo';
+        }
+
+        Log::info("Órden #{$sale->id} sincronizada con la última versión de su cotización por el usuario " . $user->id);
+
+        return back()->with('success', $message . '.');
     }
 
     /**

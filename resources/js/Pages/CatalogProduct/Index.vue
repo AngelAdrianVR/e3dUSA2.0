@@ -1304,6 +1304,7 @@ export default {
                 search: this.search,
                 product_type: this.productType,
                 family_id: this.familyId,
+                with_shortages: this.withShortages ? 1 : 0,
             }), {
                 preserveState: true,
                 replace: true,
