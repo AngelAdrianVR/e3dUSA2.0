@@ -21,7 +21,9 @@ use App\Models\Branch;
 use App\Models\SaleProduct;
 use App\Models\StockShortage;
 use App\Models\StockMovement;
+use App\Models\Storage;
 use App\Services\MuestraProductService;
+use App\Services\SaleStockService;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ProductController extends Controller
@@ -543,6 +545,67 @@ class ProductController extends Controller
         ]);
     }
 
+    /**
+     * Sustituye las piezas pendientes de un adeudo por otro producto componente.
+     *
+     * Se descuenta el stock del sustituto (con su movimiento de inventario) y el
+     * adeudo original se marca como resuelto por sustitución.
+     */
+    public function substituteStockShortage(Request $request, Product $product, StockShortage $stockShortage, SaleStockService $saleStock)
+    {
+        abort_unless((int) $stockShortage->product_id === (int) $product->id, 404);
+
+        $validated = $request->validate([
+            'substitute_product_id' => ['required', 'integer', 'exists:products,id'],
+        ]);
+
+        $substitute = Product::query()
+            ->whereKey($validated['substitute_product_id'])
+            ->where('is_used_as_component', true)
+            ->whereNull('archived_at')
+            ->first();
+
+        if (!$substitute) {
+            return response()->json([
+                'message' => 'El producto seleccionado no está disponible como componente.',
+            ], 422);
+        }
+
+        if ((int) $substitute->id === (int) $stockShortage->product_id) {
+            return response()->json([
+                'message' => 'Selecciona un producto distinto al que generó el adeudo.',
+            ], 422);
+        }
+
+        try {
+            $result = DB::transaction(function () use ($stockShortage, $substitute, $saleStock) {
+                $shortage = StockShortage::whereKey($stockShortage->id)->lockForUpdate()->first();
+
+                if (!$shortage || (float) $shortage->quantity_pending <= 0) {
+                    return ['quantity' => 0.0, 'folio' => null, 'remaining' => 0.0];
+                }
+
+                return $saleStock->substitute($shortage, $substitute, auth()->id());
+            });
+        } catch (ValidationException $e) {
+            return response()->json([
+                'message' => collect($e->errors())->flatten()->first(),
+            ], 422);
+        }
+
+        if ($result['quantity'] <= 0) {
+            return response()->json([
+                'message' => 'El adeudo ya no tiene piezas pendientes.',
+            ], 422);
+        }
+
+        return response()->json([
+            'message' => "Se sustituyeron {$result['quantity']} piezas de {$result['folio']} con {$substitute->name}.",
+            'quantity' => $result['quantity'],
+            'remaining' => $result['remaining'],
+        ]);
+    }
+
     public function edit(Product $catalog_product)
     {
         $catalog_product->load('brand', 'productFamily', 'storages', 'components', 'productionCosts', 'media');
@@ -596,6 +659,7 @@ class ProductController extends Controller
             'measure_unit' => 'nullable|string|max:100',
             'min_quantity' => 'nullable|numeric|min:0',
             'max_quantity' => 'nullable|numeric|min:0|gte:min_quantity',
+            'current_stock' => 'nullable|numeric|min:0',
             'is_circular' => 'nullable|boolean',
             'width' => 'nullable|numeric|min:0',
             'large' => 'nullable|numeric|min:0',
@@ -682,10 +746,23 @@ class ProductController extends Controller
 
             $storage = $catalog_product->storages()->first();
             if ($storage) {
+                $previousStock = (float) $storage->quantity;
+                $newStock = $request->filled('current_stock')
+                    ? (float) $request->current_stock
+                    : $previousStock;
+
                 $storage->update([
                     'location' => $request->location,
-                    'quantity' => $request->current_stock
+                    'quantity' => $newStock
                 ]);
+
+                $this->recordStockAdjustment(
+                    $catalog_product,
+                    $storage,
+                    $previousStock,
+                    $newStock,
+                    'Ajuste de stock desde el formulario de edición del producto'
+                );
             }
             
             if ($validatedData['product_type_key'] !== 'P') {
@@ -856,6 +933,34 @@ class ProductController extends Controller
             ]);
     }
 
+    /**
+     * Registra la entrada o salida provocada por capturar directamente la existencia
+     * nueva del producto en un formulario de edición. Debe llamarse después de
+     * actualizar el almacén, porque el movimiento toma la existencia posterior de ahí.
+     */
+    private function recordStockAdjustment(
+        Product $product,
+        Storage $storage,
+        float $previousStock,
+        float $newStock,
+        string $notes
+    ): void
+    {
+        $difference = round($newStock - $previousStock, 2);
+
+        if ($difference === 0.0) {
+            return;
+        }
+
+        StockMovement::record([
+            'product_id' => $product->id,
+            'storage_id' => $storage->id,
+            'quantity_change' => abs($difference),
+            'type' => $difference > 0 ? 'Entrada' : 'Salida',
+            'notes' => $notes,
+        ]);
+    }
+
     public function markAsObsolet(Product $product)
     {
         if ( $product->archived_at ) {
@@ -920,11 +1025,17 @@ class ProductController extends Controller
         ]);
 
         // Stock disponible (primer almacén del producto)
+        $newStock = (float) ($validated['current_stock'] ?? 0);
+        $notes = 'Ajuste de stock desde el formulario de edición de la muestra/regalo';
+
         $stockStorage = $catalog_product->storages()->first();
         if ($stockStorage) {
-            $stockStorage->update(['quantity' => $validated['current_stock'] ?? 0]);
+            $previousStock = (float) $stockStorage->quantity;
+            $stockStorage->update(['quantity' => $newStock]);
+            $this->recordStockAdjustment($catalog_product, $stockStorage, $previousStock, $newStock, $notes);
         } else {
-            $catalog_product->storages()->create(['quantity' => $validated['current_stock'] ?? 0]);
+            $createdStorage = $catalog_product->storages()->create(['quantity' => $newStock]);
+            $this->recordStockAdjustment($catalog_product, $createdStorage, 0, $newStock, $notes);
         }
 
         // La imagen nueva reemplaza a la anterior
@@ -1104,6 +1215,28 @@ class ProductController extends Controller
     public function fetchProductsList()
     {
         $type = request('type');
+
+        // Productos que se usan como componente, para el selector de sustitución de adeudos.
+        if (request()->boolean('components_only')) {
+            $products = Product::query()
+                ->where('is_used_as_component', true)
+                ->whereNull('archived_at')
+                ->select(['id', 'name', 'code', 'measure_unit'])
+                ->with(['storages:id,storable_id,storable_type,quantity', 'media'])
+                ->orderBy('name')
+                ->get()
+                ->map(fn (Product $product) => [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'code' => $product->code,
+                    'measure_unit' => $product->measure_unit,
+                    'stock' => (float) $product->storages->sum('quantity'),
+                    'image_url' => $product->getFirstMediaUrl('images') ?: null,
+                ])
+                ->values();
+
+            return response()->json($products);
+        }
 
         if ( $type === 'Todos' ) {
             $products = Product::query()

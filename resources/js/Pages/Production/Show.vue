@@ -192,11 +192,11 @@
                                         <i class="fa-regular fa-image text-5xl"></i>
                                     </div>
                                     <!-- Adeudo pendiente: piezas que se deben de este producto/componente -->
-                                    <el-tooltip v-if="item.shortages?.length" placement="top" effect="dark">
+                                    <el-tooltip v-if="pendingShortages(item).length" placement="top" effect="dark">
                                         <template #content>
                                             <div class="text-xs space-y-1 min-w-[170px]">
                                                 <p class="font-semibold border-b border-slate-600 pb-1 mb-1">Adeudo pendiente</p>
-                                                <div v-for="shortage in item.shortages" :key="shortage.id" class="flex justify-between gap-3">
+                                                <div v-for="shortage in pendingShortages(item)" :key="shortage.id" class="flex justify-between gap-3">
                                                     <span>{{ shortage.product?.name }}</span>
                                                     <span class="font-bold dark:text-amber-700 text-amber-400">{{ Number(shortage.quantity_pending).toLocaleString('es-MX') }}</span>
                                                 </div>
@@ -206,13 +206,31 @@
                                             <i class="fa-solid fa-triangle-exclamation text-[10px]"></i>
                                         </span>
                                     </el-tooltip>
+                                    <!-- Sustituciones registradas: el adeudo ya no está pendiente -->
+                                    <el-tooltip v-else-if="substitutedShortages(item).length" placement="top" effect="dark">
+                                        <template #content>
+                                            <div class="text-xs space-y-1 min-w-[190px]">
+                                                <p class="font-semibold border-b border-slate-600 pb-1 mb-1">Sustitución de producto</p>
+                                                <div v-for="shortage in substitutedShortages(item)" :key="shortage.id">
+                                                    {{ shortage.product?.name }} → {{ shortage.substitute_product?.name }}
+                                                </div>
+                                            </div>
+                                        </template>
+                                        <span class="absolute -top-1.5 -left-1.5 size-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow ring-2 ring-white dark:ring-slate-900">
+                                            <i class="fa-solid fa-right-left text-[10px]"></i>
+                                        </span>
+                                    </el-tooltip>
                                 </div>
                                 <div class="flex-1 ml-4">
                                     <p class="font-semibold">{{ item.product.name }}</p>
                                     <p class="text-xs text-gray-500 dark:text-gray-400">SKU: {{ item.product.code }}</p>
-                                    <p v-if="item.shortages?.length" class="text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-start gap-1 mt-0.5">
+                                    <p v-if="pendingShortages(item).length" class="text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-start gap-1 mt-0.5">
                                         <i class="fa-solid fa-triangle-exclamation mt-0.5"></i>
                                         <span>{{ shortageSummary(item) }}</span>
+                                    </p>
+                                    <p v-else-if="substitutedShortages(item).length" class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-start gap-1 mt-0.5">
+                                        <i class="fa-solid fa-right-left mt-0.5"></i>
+                                        <span>Sustitución de producto</span>
                                     </p>
                                 </div>
                                 <span class="font-bold text-gray-700 dark:text-gray-300">{{ item.quantity.toLocaleString() }} pz.</span>
@@ -392,13 +410,13 @@
                                     </div>
 
                                     <!-- Adeudo de piezas pendientes de rebajar (desaparece al liquidarlo) -->
-                                    <div v-if="selectedSaleProduct.shortages?.length"
+                                    <div v-if="selectedPendingShortages.length"
                                         class="bg-amber-50 dark:bg-amber-900/30 rounded-lg p-4 border border-amber-200 dark:border-amber-800">
                                         <p class="text-sm font-medium text-amber-700 dark:text-amber-300 text-center mb-2">
                                             <i class="fa-solid fa-triangle-exclamation mr-1"></i>Adeudo pendiente
                                         </p>
                                         <ul class="space-y-2">
-                                            <li v-for="shortage in selectedSaleProduct.shortages" :key="shortage.id"
+                                            <li v-for="shortage in selectedPendingShortages" :key="shortage.id"
                                                 class="flex items-center justify-between gap-2 bg-white dark:bg-slate-800 p-2 rounded border border-amber-100 dark:border-amber-800">
                                                 <div class="flex items-center gap-2 min-w-0">
                                                     <img v-if="shortage.product?.media?.length"
@@ -410,8 +428,16 @@
                                                         <i class="fa-solid fa-image text-gray-400 text-xs"></i>
                                                     </div>
                                                     <div class="min-w-0">
-                                                        <p class="text-xs font-semibold text-gray-700 dark:text-gray-200 truncate" :title="shortage.product?.name">
-                                                            {{ shortage.product?.name || 'Producto' }}
+                                                        <a v-if="shortage.product?.id"
+                                                            :href="route('catalog-products.show', shortage.product.id)"
+                                                            target="_blank" rel="noopener noreferrer"
+                                                            class="block text-xs font-semibold text-gray-700 dark:text-gray-200 truncate hover:text-primary dark:hover:text-sky-400 hover:underline"
+                                                            :title="`${shortage.product?.name} · Abrir detalles en otra pestaña`">
+                                                            {{ shortage.product?.name }}
+                                                            <i class="fa-solid fa-arrow-up-right-from-square text-[8px] ml-1"></i>
+                                                        </a>
+                                                        <p v-else class="text-xs font-semibold text-gray-700 dark:text-gray-200 truncate">
+                                                            Producto
                                                         </p>
                                                         <p class="text-[10px] text-gray-500 dark:text-gray-400 truncate">
                                                             {{ shortage.is_component ? 'Componente' : 'Producto terminado' }}
@@ -422,6 +448,64 @@
                                                 <span class="font-bold text-amber-600 dark:text-amber-400 shrink-0 text-sm">
                                                     {{ Number(shortage.quantity_pending).toLocaleString('es-MX') }} {{ shortage.product?.measure_unit || 'pz' }}
                                                 </span>
+                                            </li>
+                                        </ul>
+                                    </div>
+
+                                    <!-- Adeudos cubiertos con un producto sustituto: registro de lo que pasó -->
+                                    <div v-if="selectedSubstitutedShortages.length"
+                                        class="bg-emerald-50 dark:bg-emerald-900/30 rounded-lg p-4 border border-emerald-200 dark:border-emerald-800">
+                                        <p class="text-sm font-medium text-emerald-700 dark:text-emerald-300 text-center mb-2">
+                                            <i class="fa-solid fa-right-left mr-1"></i>Sustitución de producto
+                                        </p>
+                                        <ul class="space-y-2">
+                                            <li v-for="shortage in selectedSubstitutedShortages" :key="shortage.id"
+                                                class="bg-white dark:bg-slate-800 p-2 rounded border border-emerald-100 dark:border-emerald-800">
+                                                <div class="flex items-center gap-2 min-w-0">
+                                                    <el-image v-if="shortage.product?.media?.length"
+                                                        :src="shortage.product.media[0].original_url"
+                                                        :preview-src-list="[shortage.product.media[0].original_url]"
+                                                        :preview-teleported="true"
+                                                        :z-index="3000"
+                                                        fit="cover"
+                                                        :alt="shortage.product?.name"
+                                                        :title="`Ver imagen de ${shortage.product?.name || 'producto'}`"
+                                                        class="size-9 rounded-md overflow-hidden bg-gray-100 flex-shrink-0 cursor-zoom-in" />
+                                                    <div v-else class="size-9 rounded-md bg-gray-200 dark:bg-slate-700 flex items-center justify-center flex-shrink-0">
+                                                        <i class="fa-solid fa-image text-gray-400 text-xs"></i>
+                                                    </div>
+                                                    <i class="fa-solid fa-arrow-right-long text-emerald-500 flex-shrink-0"></i>
+                                                    <el-image v-if="shortage.substitute_product?.media?.length"
+                                                        :src="shortage.substitute_product.media[0].original_url"
+                                                        :preview-src-list="[shortage.substitute_product.media[0].original_url]"
+                                                        :preview-teleported="true"
+                                                        :z-index="3000"
+                                                        fit="cover"
+                                                        :alt="shortage.substitute_product?.name"
+                                                        :title="`Ver imagen de ${shortage.substitute_product?.name || 'sustituto'}`"
+                                                        class="size-9 rounded-md overflow-hidden bg-gray-100 flex-shrink-0 cursor-zoom-in" />
+                                                    <div v-else class="size-9 rounded-md bg-gray-200 dark:bg-slate-700 flex items-center justify-center flex-shrink-0">
+                                                        <i class="fa-solid fa-image text-gray-400 text-xs"></i>
+                                                    </div>
+                                                    <div class="min-w-0 flex-1">
+                                                        <p class="text-xs font-semibold text-gray-700 dark:text-gray-200 truncate" :title="shortage.product?.name">
+                                                            {{ shortage.product?.name || 'Producto' }}
+                                                        </p>
+                                                        <p class="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 truncate" :title="shortage.substitute_product?.name">
+                                                            <i class="fa-solid fa-arrow-right text-[9px] mr-1"></i>{{ shortage.substitute_product?.name || 'Sustituto' }}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <!-- Cantidad en su propia fila para dejar más espacio a los nombres -->
+                                                <div class="mt-1.5 flex items-center justify-between gap-2 border-t border-emerald-100 dark:border-emerald-800/60 pt-1.5">
+                                                    <span class="text-[10px] font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                                                        Piezas sustituidas
+                                                    </span>
+                                                    <span class="font-bold text-emerald-600 dark:text-emerald-400 shrink-0 text-sm">
+                                                        {{ Number(shortage.substituted_quantity).toLocaleString('es-MX') }}
+                                                        {{ shortage.substitute_product?.measure_unit || shortage.product?.measure_unit || 'pz' }}
+                                                    </span>
+                                                </div>
                                             </li>
                                         </ul>
                                     </div>
@@ -804,6 +888,18 @@ export default {
             if (!this.selectedSaleProduct) return null;
             return this.sale.productions.find(p => p.sale_product_id === this.selectedSaleProduct.id);
         },
+        // Adeudos que siguen pendientes de rebajar (se muestran en ámbar).
+        selectedPendingShortages() {
+            return (this.selectedSaleProduct?.shortages || []).filter(
+                (shortage) => Number(shortage.quantity_pending) > 0
+            );
+        },
+        // Adeudos que se cubrieron con un producto sustituto (se muestran en verde).
+        selectedSubstitutedShortages() {
+            return (this.selectedSaleProduct?.shortages || []).filter(
+                (shortage) => Number(shortage.substituted_quantity) > 0
+            );
+        },
         groupedCustomizations() {
             if (!this.selectedSaleProduct?.customization_details?.length) return {};
             return this.selectedSaleProduct.customization_details.reduce((acc, current) => {
@@ -870,9 +966,21 @@ export default {
         }
     },
     methods: {
+        // Adeudos que siguen pendientes de rebajar para una línea de la orden.
+        pendingShortages(item) {
+            return (item?.shortages || []).filter(
+                (shortage) => Number(shortage.quantity_pending) > 0
+            );
+        },
+        // Adeudos que se cubrieron con un producto sustituto.
+        substitutedShortages(item) {
+            return (item?.shortages || []).filter(
+                (shortage) => Number(shortage.substituted_quantity) > 0
+            );
+        },
         // Resumen del adeudo de una línea de la orden (componentes y piezas pendientes).
         shortageSummary(item) {
-            const shortages = item.shortages || [];
+            const shortages = this.pendingShortages(item);
 
             return 'Adeudo: ' + shortages
                 .map(shortage => `${shortage.product?.name || 'Componente'} (${Number(shortage.quantity_pending).toLocaleString('es-MX')})`)
@@ -1212,6 +1320,21 @@ export default {
         },
 
         async finishTask(task) {
+            // Identificar si es la última tarea
+            const pendingTasks = this.selectedProduction.tasks.filter(t => t.status !== 'Terminada' && t.id !== task.id);
+            const isLastTask = pendingTasks.length === 0;
+
+            // La última tarea no puede finalizarse mientras el producto conserve un
+            // adeudo sin rebajar ni sustituir. El backend valida lo mismo.
+            if (isLastTask && this.selectedPendingShortages.length) {
+                ElMessageBox.alert(
+                    'Esta es la última tarea del producto y tiene un adeudo pendiente. Rebaja el adeudo desde el catálogo (al registrar la entrada del producto) o sustitúyelo por otro producto componente. Mientras tanto puedes pausar la tarea o reportar falta de material.',
+                    'No se puede finalizar',
+                    { confirmButtonText: 'Entendido', type: 'warning' }
+                );
+                return;
+            }
+
             // Validación de tiempos de producción mínimos
             if ((task.status === 'En Proceso' || task.status === 'Pausada') && task.started_at) {
                 const startTime = new Date(task.started_at);
@@ -1225,10 +1348,6 @@ export default {
                     return;
                 }
             }
-
-            // Identificar si es la última tarea
-            const pendingTasks = this.selectedProduction.tasks.filter(t => t.status !== 'Terminada' && t.id !== task.id);
-            const isLastTask = pendingTasks.length === 0;
 
             // Si no es la última tarea, solo actualizar estatus sin preguntar mermas
             if (!isLastTask) {

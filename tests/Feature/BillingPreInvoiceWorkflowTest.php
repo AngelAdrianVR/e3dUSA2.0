@@ -203,6 +203,35 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $this->assertSame($document->folio, $evidence->first()->custom_properties['folio']);
     }
 
+    public function test_seller_can_edit_a_change_request_without_uploading_new_evidence(): void
+    {
+        [$sale, $document, $seller] = $this->makeSaleWithPreInvoice();
+        $this->attachPreInvoiceFile($sale, $document->folio);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-document-review', [$sale, $document]), [
+                'action' => 'request_changes',
+                'reason' => 'Motivo con un error de captura.',
+                'evidence' => UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG)),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertCount(1, $sale->fresh()->getMedia('pre_invoice_review_evidence'));
+
+        // Corregir la solicitud no obliga a volver a adjuntar la evidencia.
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-document-review', [$sale, $document]), [
+                'action' => 'request_changes',
+                'reason' => 'Motivo corregido: el cliente pide cambiar el uso de CFDI.',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $document->refresh();
+        $this->assertSame(SaleInvoiceDocument::STATUS_CHANGES_REQUESTED, $document->status);
+        $this->assertStringContainsString('corregido', $document->review_reason);
+        $this->assertCount(1, $sale->fresh()->getMedia('pre_invoice_review_evidence'));
+    }
+
     public function test_pre_invoice_upload_does_not_complete_flow_but_stamped_invoice_upload_does(): void
     {
         [$sale, $document, $seller] = $this->makeSaleWithPreInvoice();
@@ -820,6 +849,147 @@ class BillingPreInvoiceWorkflowTest extends TestCase
             ->assertSessionHasErrors(['document_id']);
 
         $this->assertSame(0, InvoiceCancellationRequest::count());
+    }
+
+    public function test_seller_can_edit_a_pending_cancellation_request_without_uploading_new_evidence(): void
+    {
+        [$sale, , $seller] = $this->makeSaleWithPreInvoice();
+        $invoice = $sale->invoiceDocuments()->create([
+            'type' => SaleInvoiceDocument::TYPE_INVOICE,
+            'folio' => 'F-OLD',
+        ]);
+        $this->makeBillingUser();
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.store', $sale), [
+                'document_id' => $invoice->id,
+                'cte' => 'CTE-123',
+                'reason_code' => 'FP',
+                'notes' => 'Motivo con un error de captura.',
+                'evidence' => UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG)),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $cancellation = InvoiceCancellationRequest::firstOrFail();
+        $this->assertCount(1, $cancellation->getMedia('request_evidence'));
+
+        // Corregir la solicitud no obliga a volver a adjuntar la evidencia.
+        $this->actingAs($seller)
+            ->put(route('sales.invoice-cancellation-requests.update', [$sale, $cancellation]), [
+                'cte' => 'CTE-CORREGIDO',
+                'reason_code' => 'CU',
+                'notes' => 'Motivo corregido.',
+            ])
+            ->assertSessionHasNoErrors();
+
+        $cancellation->refresh();
+        $this->assertSame('CTE-CORREGIDO', $cancellation->cte);
+        $this->assertSame('CU', $cancellation->reason_code);
+        $this->assertSame('Motivo corregido.', $cancellation->notes);
+        $this->assertSame(InvoiceCancellationRequest::STATUS_PENDING, $cancellation->status);
+        $this->assertCount(1, $cancellation->getMedia('request_evidence'));
+    }
+
+    public function test_a_completed_cancellation_request_cannot_be_edited(): void
+    {
+        [$sale, , $seller] = $this->makeSaleWithPreInvoice();
+        $invoice = $sale->invoiceDocuments()->create([
+            'type' => SaleInvoiceDocument::TYPE_INVOICE,
+            'folio' => 'F-OLD',
+        ]);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.store', $sale), [
+                'document_id' => $invoice->id,
+                'cte' => 'CTE-123',
+                'reason_code' => 'FP',
+                'evidence' => UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG)),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $cancellation = InvoiceCancellationRequest::firstOrFail();
+        $cancellation->update(['status' => InvoiceCancellationRequest::STATUS_COMPLETED]);
+
+        $this->actingAs($seller)
+            ->put(route('sales.invoice-cancellation-requests.update', [$sale, $cancellation]), [
+                'cte' => 'CTE-CORREGIDO',
+                'reason_code' => 'CU',
+            ])
+            ->assertSessionHasErrors('cancellation_request');
+
+        $this->assertSame('CTE-123', $cancellation->fresh()->cte);
+    }
+
+    public function test_seller_can_remove_attached_evidence_when_editing_a_cancellation_request(): void
+    {
+        [$sale, , $seller] = $this->makeSaleWithPreInvoice();
+        $invoice = $sale->invoiceDocuments()->create([
+            'type' => SaleInvoiceDocument::TYPE_INVOICE,
+            'folio' => 'F-OLD',
+        ]);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.store', $sale), [
+                'document_id' => $invoice->id,
+                'cte' => 'CTE-123',
+                'reason_code' => 'FP',
+                'evidence' => UploadedFile::fake()->createWithContent('evidencia-1.png', base64_decode(self::PNG)),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $cancellation = InvoiceCancellationRequest::firstOrFail();
+        $cancellation->addMedia(UploadedFile::fake()->createWithContent('evidencia-2.png', base64_decode(self::PNG)))
+            ->toMediaCollection('request_evidence');
+
+        $this->assertCount(2, $cancellation->getMedia('request_evidence'));
+        $removedId = $cancellation->getMedia('request_evidence')->first()->id;
+
+        // La edición real viaja como POST con _method=PUT para que PHP parsee el multipart.
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.update', [$sale, $cancellation]), [
+                '_method' => 'PUT',
+                'cte' => 'CTE-CORREGIDO',
+                'reason_code' => 'CU',
+                'remove_evidence' => [$removedId],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $evidence = $cancellation->fresh()->getMedia('request_evidence');
+        $this->assertCount(1, $evidence);
+        $this->assertNotSame((int) $removedId, (int) $evidence->first()->id);
+        $this->assertSame('CTE-CORREGIDO', $cancellation->fresh()->cte);
+    }
+
+    public function test_removing_all_evidence_requires_uploading_a_new_image(): void
+    {
+        [$sale, , $seller] = $this->makeSaleWithPreInvoice();
+        $invoice = $sale->invoiceDocuments()->create([
+            'type' => SaleInvoiceDocument::TYPE_INVOICE,
+            'folio' => 'F-OLD',
+        ]);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.store', $sale), [
+                'document_id' => $invoice->id,
+                'cte' => 'CTE-123',
+                'reason_code' => 'FP',
+                'evidence' => UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG)),
+            ])
+            ->assertSessionHasNoErrors();
+
+        $cancellation = InvoiceCancellationRequest::firstOrFail();
+        $evidenceId = $cancellation->getMedia('request_evidence')->first()->id;
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-cancellation-requests.update', [$sale, $cancellation]), [
+                '_method' => 'PUT',
+                'cte' => 'CTE-CORREGIDO',
+                'reason_code' => 'CU',
+                'remove_evidence' => [$evidenceId],
+            ])
+            ->assertSessionHasErrors('evidence');
+
+        $this->assertCount(1, $cancellation->fresh()->getMedia('request_evidence'));
     }
 
     public function test_completing_a_cancellation_uploads_replacement_invoice_and_notifies_seller(): void

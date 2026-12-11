@@ -8,6 +8,7 @@ use App\Models\SaleProduct;
 use App\Models\StockMovement;
 use App\Models\StockShortage;
 use App\Models\Storage;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Concentra los movimientos de inventario de las órdenes de venta / stock.
@@ -78,6 +79,8 @@ class SaleStockService
             'saleProducts.product.components.storages',
             'saleProducts.product.parent.components.storages',
             'saleProducts.shortages',
+            'saleProducts.shortages.product',
+            'saleProducts.shortages.substituteProduct.storages',
         ]);
 
         $isSale = $sale->type === 'venta';
@@ -103,9 +106,13 @@ class SaleStockService
 
                 // Si existen adeudos registrados se usa lo que sigue pendiente; si no existen
                 // (productos compuestos, órdenes antiguas o líneas cubiertas al 100% por stock)
-                // se conserva el cálculo anterior basado en quantity_to_produce.
+                // se conserva el cálculo anterior basado en quantity_to_produce. Las piezas
+                // cubiertas con un sustituto no salieron de este producto.
+                $notDeducted = (float) $finishedShortages->sum('quantity_pending')
+                    + (float) $finishedShortages->sum('substituted_quantity');
+
                 $takenFromStock = $finishedShortages->isNotEmpty()
-                    ? round(max($quantity - (float) $finishedShortages->sum('quantity_pending'), 0), 2)
+                    ? round(max($quantity - $notDeducted, 0), 2)
                     : round(max($quantity - (float) $saleProduct->quantity_to_produce, 0), 2);
 
                 $storage = $stockProduct->storages->first();
@@ -146,7 +153,10 @@ class SaleStockService
                     ->where('is_component', true);
 
                 $deducted = $componentShortages->isNotEmpty()
-                    ? round(max($requiredQuantity - (float) $componentShortages->sum('quantity_pending'), 0), 2)
+                    ? round(max($requiredQuantity - (
+                        (float) $componentShortages->sum('quantity_pending')
+                        + (float) $componentShortages->sum('substituted_quantity')
+                    ), 0), 2)
                     : $requiredQuantity;
 
                 $componentStorage = $component->storages->first();
@@ -176,9 +186,103 @@ class SaleStockService
                     }
                 }
             }
+
+            $this->revertSubstitutions($sale, $shortages);
         }
 
         StockShortage::where('sale_id', $sale->id)->delete();
+    }
+
+    /**
+     * Cubre las piezas pendientes de un adeudo con otro producto componente.
+     *
+     * A diferencia de la rebaja normal, el stock se descuenta del producto
+     * sustituto y el adeudo queda marcado como resuelto por sustitución.
+     *
+     * @return array{quantity: float, folio: string, remaining: float}
+     */
+    public function substitute(StockShortage $shortage, Product $substitute, ?int $userId = null): array
+    {
+        $shortage->loadMissing(['product', 'sale', 'saleProduct.product']);
+
+        $quantity = round((float) $shortage->quantity_pending, 2);
+
+        if ($quantity <= 0) {
+            throw ValidationException::withMessages([
+                'substitute_product_id' => 'El adeudo ya no tiene piezas pendientes.',
+            ]);
+        }
+
+        $stockProduct = $this->stockProductFor($substitute);
+        $storage = $stockProduct->storages()->lockForUpdate()->first();
+        $available = $storage ? (float) $storage->quantity : 0;
+
+        if (!$storage || $available < $quantity) {
+            throw ValidationException::withMessages([
+                'substitute_product_id' => "No hay existencias suficientes de {$stockProduct->name}. Disponible: {$available} {$stockProduct->measure_unit}.",
+            ]);
+        }
+
+        $folio = $shortage->folio;
+        $originalName = $shortage->product?->name;
+
+        $storage->decrement('quantity', $quantity);
+
+        StockMovement::record([
+            'product_id' => $stockProduct->id,
+            'storage_id' => $storage->id,
+            'quantity_change' => $quantity,
+            'type' => 'Salida',
+            'notes' => "Rebaja para {$folio} por sustitución del producto {$originalName} ({$quantity} pza)",
+        ]);
+
+        $shortage->update([
+            'substitute_product_id' => $substitute->id,
+            'substituted_quantity' => $quantity,
+            'quantity_pending' => 0,
+            'substituted_at' => now(),
+            'substituted_by' => $userId,
+            'resolved_at' => now(),
+            'resolved_by' => $userId,
+        ]);
+
+        return [
+            'quantity' => $quantity,
+            'folio' => $folio,
+            'remaining' => 0.0,
+        ];
+    }
+
+    /**
+     * Devuelve al inventario del sustituto las piezas que cubrieron un adeudo
+     * cuando la orden se revierte (edición o eliminación).
+     */
+    private function revertSubstitutions(Sale $sale, $shortages): void
+    {
+        foreach ($shortages as $shortage) {
+            $quantity = round((float) $shortage->substituted_quantity, 2);
+
+            if ($quantity <= 0 || !$shortage->substituteProduct) {
+                continue;
+            }
+
+            $stockProduct = $this->stockProductFor($shortage->substituteProduct);
+            $storage = $stockProduct->storages->first();
+
+            if (!$storage) {
+                continue;
+            }
+
+            $storage->increment('quantity', $quantity);
+
+            StockMovement::record([
+                'product_id' => $stockProduct->id,
+                'storage_id' => $storage->id,
+                'quantity_change' => $quantity,
+                'type' => 'Entrada',
+                'notes' => "Reversión por sustitución de {$shortage->product?->name} por {$stockProduct->name} (Orden #{$sale->id})",
+            ]);
+        }
     }
 
     /**

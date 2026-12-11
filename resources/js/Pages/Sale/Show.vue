@@ -687,11 +687,16 @@
                                     </div>
                                 </template>
 
-                                <!-- Solicitud de cambios: solo se muestra la información, sin acciones -->
+                                <!-- Solicitud de cambios: el vendedor puede corregirla mientras no se reemplace la pre-factura -->
                                 <div v-if="pair.preInvoice.status === 'Cambios solicitados'"
                                     class="mt-2 rounded border border-amber-300 dark:border-amber-500/60 bg-amber-100/70 dark:bg-amber-900/30 p-2 text-[11px] text-amber-800 dark:text-amber-200 space-y-1">
                                     <p><span class="font-bold uppercase">Motivo del cambio:</span> {{ pair.preInvoice.review_reason || 'Sin motivo registrado' }}</p>
                                     <p>Solicitado por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}</p>
+                                    <el-button v-if="canEditChangeRequest(pair.preInvoice)" size="small" type="warning" plain
+                                        :loading="reviewingPreInvoice" class="!mt-2"
+                                        @click="openReviewDialog(pair.preInvoice, { edit: true })">
+                                        <i class="fa-solid fa-pen-to-square mr-1"></i> Editar solicitud
+                                    </el-button>
                                 </div>
                                 <p v-else-if="pair.preInvoice.status === 'Aceptada'" class="text-[11px] text-blue-700 dark:text-blue-300 mt-2">
                                     Aceptada por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}.
@@ -826,12 +831,19 @@
                                                 {{ cancellationForPair(pair).status }}
                                             </el-tag>
                                         </p>
-                                        <button v-if="cancellationForPair(pair).status !== 'Pendiente'" type="button"
-                                            class="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-white shadow-sm transition-colors hover:bg-emerald-700"
-                                            @click="toggleCancellation(cancellationForPair(pair))">
-                                            <i class="fa-solid" :class="isCancellationExpanded(cancellationForPair(pair)) ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
-                                            {{ isCancellationExpanded(cancellationForPair(pair)) ? 'Ver menos' : 'Ver más...' }}
-                                        </button>
+                                        <div class="flex flex-wrap items-center gap-1">
+                                            <el-button v-if="canEditCancellationRequest(cancellationForPair(pair))"
+                                                size="small" type="danger" plain :loading="submittingCancellation"
+                                                @click="openCancellationDialog(pair.invoice || pair.cancelled, cancellationForPair(pair))">
+                                                <i class="fa-solid fa-pen-to-square mr-1"></i> Editar solicitud
+                                            </el-button>
+                                            <button v-if="cancellationForPair(pair).status !== 'Pendiente'" type="button"
+                                                class="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-white shadow-sm transition-colors hover:bg-emerald-700"
+                                                @click="toggleCancellation(cancellationForPair(pair))">
+                                                <i class="fa-solid" :class="isCancellationExpanded(cancellationForPair(pair)) ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+                                                {{ isCancellationExpanded(cancellationForPair(pair)) ? 'Ver menos' : 'Ver más...' }}
+                                            </button>
+                                        </div>
                                     </div>
 
                                     <div v-show="isCancellationExpanded(cancellationForPair(pair))" class="space-y-1">
@@ -1307,8 +1319,31 @@
         <el-dialog v-model="reviewDialog.visible" :title="reviewDialog.title" width="500px" append-to-body>
             <div class="space-y-4">
                 <p class="text-xs text-gray-600 dark:text-gray-400">
-                    La solicitud se enviará al área de facturación con la justificación y la evidencia adjunta.
+                    <template v-if="reviewDialog.editing">
+                        Actualiza la justificación de la solicitud. Si adjuntas una nueva imagen, reemplazará a la
+                        evidencia anterior; si no, se conservará la evidencia ya registrada.
+                    </template>
+                    <template v-else>
+                        La solicitud se enviará al área de facturación con la justificación y la evidencia adjunta.
+                    </template>
                 </p>
+
+                <div v-if="reviewDialog.editing && reviewDialog.existingEvidence.length"
+                    class="rounded border border-amber-200 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-900/20 p-2">
+                    <p class="text-[11px] font-semibold text-amber-800 dark:text-amber-200 mb-1">
+                        Evidencia actual (se conservará si no adjuntas otra)
+                    </p>
+                    <div class="flex flex-wrap gap-2">
+                        <el-image v-for="file in reviewDialog.existingEvidence" :key="file.id"
+                            :src="file.url"
+                            :preview-src-list="reviewDialog.existingEvidence.map((item) => item.url)"
+                            :initial-index="reviewDialog.existingEvidence.findIndex((item) => item.id === file.id)"
+                            :preview-teleported="true"
+                            fit="cover"
+                            class="size-16 rounded border border-amber-200 dark:border-amber-700/60 cursor-pointer"
+                        />
+                    </div>
+                </div>
 
                 <div>
                     <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">
@@ -1326,7 +1361,9 @@
 
                 <div>
                     <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">
-                        Evidencia fotográfica <span class="text-red-500">*</span>
+                        Evidencia fotográfica
+                        <span v-if="!reviewDialog.editing" class="text-red-500">*</span>
+                        <span v-else class="font-normal text-gray-400">(opcional)</span>
                     </label>
                     <input ref="reviewEvidenceInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden"
                         @change="onReviewEvidenceChange" />
@@ -1343,7 +1380,7 @@
             <template #footer>
                 <el-button @click="reviewDialog.visible = false">Cancelar</el-button>
                 <el-button type="warning" :loading="reviewingPreInvoice" @click="submitReview">
-                    Enviar solicitud
+                    {{ reviewDialog.editing ? 'Guardar cambios' : 'Enviar solicitud' }}
                 </el-button>
             </template>
         </el-dialog>
@@ -1356,6 +1393,38 @@
                     Solicita al cliente el aviso oficial de cancelación en:
                     <a href="https://share.google/yy3ZlxVT09tKFIX0U" target="_blank" rel="noopener noreferrer"
                         class="font-bold underline break-all">https://share.google/yy3ZlxVT09tKFIX0U</a>
+                </div>
+
+                <p v-if="cancellationDialog.editing" class="text-[11px] text-gray-600 dark:text-gray-400 normal-case">
+                    Corrige los datos de la solicitud. Si adjuntas una nueva imagen, reemplazará a la evidencia
+                    anterior; si no, se conservará la evidencia ya registrada.
+                </p>
+
+                <div v-if="cancellationDialog.editing && cancellationDialog.existingEvidence.length"
+                    class="rounded border border-red-200 dark:border-red-700/60 bg-red-50 dark:bg-red-900/20 p-2">
+                    <p class="text-[11px] font-semibold text-red-800 dark:text-red-200 mb-1">
+                        Evidencia actual (se conservará si no adjuntas otra)
+                    </p>
+                    <div class="flex flex-wrap gap-2">
+                        <div v-for="file in cancellationDialog.existingEvidence" :key="file.id" class="relative group">
+                            <el-image
+                                :src="file.url"
+                                :preview-src-list="cancellationDialog.existingEvidence.map((item) => item.url)"
+                                :initial-index="cancellationDialog.existingEvidence.findIndex((item) => item.id === file.id)"
+                                :preview-teleported="true"
+                                fit="cover"
+                                class="size-16 rounded border border-red-200 dark:border-red-700/60 cursor-pointer"
+                            />
+                            <button type="button" title="Eliminar evidencia"
+                                class="absolute -top-1.5 -right-1.5 size-5 rounded-full bg-red-600 text-white flex items-center justify-center shadow hover:bg-red-700 transition-colors"
+                                @click="removeCancellationEvidence(file)">
+                                <i class="fa-solid fa-xmark text-[10px]"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <p class="mt-1 text-[10px] text-red-700/80 dark:text-red-300/80 normal-case">
+                        Puedes eliminar la evidencia con la X. Si quitas todas, adjunta una nueva imagen.
+                    </p>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1395,7 +1464,9 @@
 
                 <div>
                     <label class="text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1 block">
-                        Evidencia fotográfica <span class="text-red-500">*</span>
+                        Evidencia fotográfica
+                        <span v-if="!cancellationDialog.editing" class="text-red-500">*</span>
+                        <span v-else class="font-normal text-gray-400">(opcional)</span>
                     </label>
                     <p class="text-[11px] text-gray-500 dark:text-gray-400 mb-2">
                         Adjunta una captura de WhatsApp o correo donde el cliente solicite la cancelación.
@@ -1415,7 +1486,7 @@
             <template #footer>
                 <el-button @click="cancellationDialog.visible = false">Cancelar</el-button>
                 <el-button type="danger" :loading="submittingCancellation" @click="submitCancellationRequest">
-                    Enviar solicitud
+                    {{ cancellationDialog.editing ? 'Guardar cambios' : 'Enviar solicitud' }}
                 </el-button>
             </template>
         </el-dialog>
@@ -1584,6 +1655,8 @@ export default {
             reviewDialog: {
                 visible: false,
                 title: '',
+                editing: false,
+                existingEvidence: [],
             },
             reviewDocumentId: null,
             reviewDocumentFolio: '',
@@ -1599,7 +1672,11 @@ export default {
             cancellationDialog: {
                 visible: false,
                 title: '',
+                editing: false,
+                existingEvidence: [],
+                removedEvidenceIds: [],
             },
+            cancellationRequestId: null,
             cancellationDocumentId: null,
             cancellationDocumentFolio: '',
             cancellationForm: {
@@ -2235,6 +2312,12 @@ export default {
 
             return document.status !== 'Cambios solicitados';
         },
+        canEditChangeRequest(document) {
+            return this.canReviewPreInvoice
+                && document.status === 'Cambios solicitados'
+                && this.preInvoiceHasFiles(document)
+                && !this.preInvoiceHasStampedInvoiceFile(document);
+        },
         // Indica si esta pre-factura ya tiene su factura timbrada con archivos.
         preInvoiceHasStampedInvoiceFile(document) {
             return this.stampedInvoiceDocuments.some((invoice) =>
@@ -2328,13 +2411,21 @@ export default {
                 && !pair.cancelled
                 && !this.cancellationForDocument(pair.invoice);
         },
-        openCancellationDialog(document) {
+        canEditCancellationRequest(request) {
+            return !!request
+                && request.status === 'Pendiente'
+                && this.canReviewPreInvoice;
+        },
+        openCancellationDialog(document, request = null) {
+            const editing = !!request;
+
+            this.cancellationRequestId = request?.id ?? null;
             this.cancellationDocumentId = document.id;
             this.cancellationDocumentFolio = document.folio;
             this.cancellationForm = {
-                cte: '',
-                reason_code: '',
-                notes: '',
+                cte: editing ? (request.cte || '') : '',
+                reason_code: editing ? (request.reason_code || '') : '',
+                notes: editing ? (request.notes || '') : '',
             };
             this.cancellationEvidence = null;
             if (this.cancellationEvidencePreview) URL.revokeObjectURL(this.cancellationEvidencePreview);
@@ -2342,8 +2433,27 @@ export default {
             if (this.$refs.cancellationEvidenceInput) this.$refs.cancellationEvidenceInput.value = '';
             this.cancellationDialog = {
                 visible: true,
-                title: `Solicitar cancelación de la factura ${document.folio}`,
+                editing,
+                existingEvidence: editing
+                    ? this.cancellationRequestEvidence(request).map((file) => ({
+                        id: file.id,
+                        url: file.original_url,
+                        name: file.file_name,
+                    }))
+                    : [],
+                removedEvidenceIds: [],
+                title: editing
+                    ? `Editar solicitud de cancelación · Factura ${document.folio}`
+                    : `Solicitar cancelación de la factura ${document.folio}`,
             };
+        },
+        removeCancellationEvidence(file) {
+            this.cancellationDialog.existingEvidence = this.cancellationDialog.existingEvidence
+                .filter((item) => Number(item.id) !== Number(file.id));
+            this.cancellationDialog.removedEvidenceIds = [
+                ...(this.cancellationDialog.removedEvidenceIds || []),
+                file.id,
+            ];
         },
         onCancellationEvidenceChange(event) {
             const file = event.target.files?.[0] ?? null;
@@ -2352,6 +2462,9 @@ export default {
             this.cancellationEvidencePreview = file ? URL.createObjectURL(file) : null;
         },
         submitCancellationRequest() {
+            const editing = this.cancellationDialog.editing;
+            const hasExistingEvidence = (this.cancellationDialog.existingEvidence || []).length > 0;
+
             if (!this.cancellationForm.cte.trim()) {
                 ElMessage.warning('Escribe el CTE.');
                 return;
@@ -2360,43 +2473,82 @@ export default {
                 ElMessage.warning('Selecciona el motivo de la cancelación.');
                 return;
             }
-            if (!this.cancellationEvidence) {
+            if (!this.cancellationEvidence && !(editing && hasExistingEvidence)) {
                 ElMessage.warning('Adjunta la evidencia fotográfica de la solicitud del cliente.');
                 return;
             }
 
             const formData = new FormData();
+
+            // Se envía como POST con _method=PUT: PHP no parsea los campos de un
+            // multipart enviado con PUT real, y el servidor recibiría el CTE vacío.
+            if (editing) {
+                formData.append('_method', 'PUT');
+                (this.cancellationDialog.removedEvidenceIds || []).forEach((id) => {
+                    formData.append('remove_evidence[]', id);
+                });
+            }
+
             formData.append('document_id', this.cancellationDocumentId);
             formData.append('cte', this.cancellationForm.cte.trim().toUpperCase());
             formData.append('reason_code', this.cancellationForm.reason_code);
             if (this.cancellationForm.notes.trim()) {
                 formData.append('notes', this.cancellationForm.notes.trim().toUpperCase());
             }
-            formData.append('evidence', this.cancellationEvidence);
+            if (this.cancellationEvidence) {
+                formData.append('evidence', this.cancellationEvidence);
+            }
+
+            const url = editing
+                ? route('sales.invoice-cancellation-requests.update', {
+                    sale: this.sale.id,
+                    cancellationRequest: this.cancellationRequestId,
+                })
+                : route('sales.invoice-cancellation-requests.store', this.sale.id);
 
             this.submittingCancellation = true;
-            router.post(route('sales.invoice-cancellation-requests.store', this.sale.id), formData, {
+            const options = {
                 forceFormData: true,
                 preserveScroll: true,
                 preserveState: true,
                 onSuccess: () => {
                     this.cancellationDialog.visible = false;
-                    ElMessage.success('Solicitud de cancelación registrada.');
+                    ElMessage.success(
+                        editing
+                            ? 'Solicitud de cancelación actualizada.'
+                            : 'Solicitud de cancelación registrada.'
+                    );
                 },
                 onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo registrar la solicitud.'),
                 onFinish: () => {
                     this.submittingCancellation = false;
                 },
-            });
+            };
+
+            router.post(url, formData, options);
         },
-        openReviewDialog(document) {
+        openReviewDialog(document, options = {}) {
+            // Si la pre-factura ya tiene una solicitud de cambios registrada, el
+            // formulario se abre en modo edición y precargado.
+            const editing = options?.edit === true || document.status === 'Cambios solicitados';
+
             this.reviewDocumentId = document.id;
             this.reviewDocumentFolio = document.folio;
             this.reviewDialog = {
                 visible: true,
-                title: `Solicitar cambios a la pre-factura ${document.folio}`,
+                editing,
+                existingEvidence: editing
+                    ? this.evidenceForDocument(document).map((file) => ({
+                        id: file.id,
+                        url: file.original_url,
+                        name: file.file_name,
+                    }))
+                    : [],
+                title: editing
+                    ? `Editar solicitud de cambios · Pre-factura ${document.folio}`
+                    : `Solicitar cambios a la pre-factura ${document.folio}`,
             };
-            this.reviewReason = '';
+            this.reviewReason = editing ? (document.review_reason || '') : '';
             this.reviewEvidence = null;
             this.reviewEvidencePreview = null;
             if (this.$refs.reviewEvidenceInput) this.$refs.reviewEvidenceInput.value = '';
@@ -2408,11 +2560,14 @@ export default {
             this.reviewEvidencePreview = file ? URL.createObjectURL(file) : null;
         },
         submitReview() {
+            const editing = this.reviewDialog.editing;
+            const hasExistingEvidence = (this.reviewDialog.existingEvidence || []).length > 0;
+
             if (!this.reviewReason.trim()) {
                 ElMessage.warning('Escribe la justificación de los cambios solicitados.');
                 return;
             }
-            if (!this.reviewEvidence) {
+            if (!this.reviewEvidence && !(editing && hasExistingEvidence)) {
                 ElMessage.warning('Adjunta la evidencia fotográfica (captura de WhatsApp, correo, etc.).');
                 return;
             }
@@ -2420,7 +2575,7 @@ export default {
             const formData = new FormData();
             formData.append('action', 'request_changes');
             formData.append('reason', this.reviewReason.trim());
-            formData.append('evidence[]', this.reviewEvidence);
+            if (this.reviewEvidence) formData.append('evidence[]', this.reviewEvidence);
 
             this.reviewingPreInvoice = true;
             router.post(route('sales.invoice-document-review', {
@@ -2432,7 +2587,11 @@ export default {
                 preserveState: true,
                 onSuccess: () => {
                     this.reviewDialog.visible = false;
-                    ElMessage.success('Solicitud de cambios registrada.');
+                    ElMessage.success(
+                        editing
+                            ? 'Solicitud de cambios actualizada.'
+                            : 'Solicitud de cambios registrada.'
+                    );
                 },
                 onError: (errors) => ElMessage.error(Object.values(errors)[0] ?? 'No se pudo registrar la solicitud.'),
                 onFinish: () => {

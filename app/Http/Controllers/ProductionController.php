@@ -294,10 +294,17 @@ class ProductionController extends Controller
 
             // Adeudos (piezas pendientes de rebajar) de cada producto de la venta:
             // sirven para mostrar qué componente tuvo faltante y cuántas piezas se deben.
+            // También se incluyen los adeudos cubiertos por sustitución para dejar el
+            // registro del producto original y el sustituto.
             'saleProducts.shortages' => function ($query) {
-                $query->pending()->with([
+                $query->where(function ($q) {
+                    $q->where('quantity_pending', '>', 0)
+                        ->orWhereNotNull('substituted_at');
+                })->with([
                     'product:id,name,code,measure_unit',
                     'product.media',
+                    'substituteProduct:id,name,code,measure_unit',
+                    'substituteProduct.media',
                 ]);
             },
 

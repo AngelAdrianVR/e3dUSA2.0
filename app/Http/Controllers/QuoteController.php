@@ -455,14 +455,19 @@ class QuoteController extends Controller
             $rootId = $quote->root_quote_id ?? $quote->id;
             $latestVersionNum = Quote::where('root_quote_id', $rootId)->max('version');
 
+            // Si alguna versión anterior ya fue autorizada, la autorización es definitiva:
+            // las nuevas versiones conservan al mismo autorizador y la misma fecha.
+            $previousAuthorization = Quote::where('root_quote_id', $rootId)
+                ->whereNotNull('authorized_at')
+                ->orderByDesc('version')
+                ->orderByDesc('id')
+                ->first(['authorized_at', 'authorized_by_user_id']);
+
             Quote::where('root_quote_id', $rootId)->update(['is_active' => false]);
 
             $newQuote = $quote->replicate();
 
-            // Si la edición la realiza un usuario que no es Super Administrador, la nueva
-            // versión debe volver a autorizarse.
-            $isSuperAdmin = $request->user()?->hasRole('Super Administrador') ?? false;
-            $requiresReauthorization = !$isSuperAdmin;
+            $requiresReauthorization = $previousAuthorization === null;
 
             $newQuote->branch_id = $request->branch_id;
             $newQuote->receiver = $request->receiver;
@@ -492,9 +497,12 @@ class QuoteController extends Controller
             $newQuote->rejection_reason = null;
             $newQuote->created_at = now();
 
-            // La edición de un usuario sin rol Super Administrador invalida la
-            // autorización anterior: la nueva versión queda pendiente de autorizar.
-            if ($requiresReauthorization) {
+            // La edición solo invalida la autorización cuando la cotización nunca ha
+            // sido autorizada; en caso contrario hereda la autorización original.
+            if ($previousAuthorization) {
+                $newQuote->authorized_at = $previousAuthorization->authorized_at;
+                $newQuote->authorized_by_user_id = $previousAuthorization->authorized_by_user_id;
+            } else {
                 $newQuote->authorized_at = null;
                 $newQuote->authorized_by_user_id = null;
             }
