@@ -684,6 +684,27 @@ export default {
             }).catch(() => ElMessage.info('Acción cancelada'));
         },
         async finishTask(sale, production, task) {
+            const pendingTasks = (production.tasks || []).filter(
+                (item) => item.status !== 'Terminada' && item.id !== task.id
+            );
+
+            // La última tarea se bloquea si el producto aún tiene adeudo pendiente.
+            const saleProduct = (sale.sale_products || []).find(
+                (item) => Number(item.id) === Number(production.sale_product_id)
+            );
+            const pendingShortages = (saleProduct?.shortages || []).filter(
+                (shortage) => Number(shortage.quantity_pending) > 0
+            );
+
+            if (pendingTasks.length === 0 && pendingShortages.length) {
+                ElMessageBox.alert(
+                    'Esta es la última tarea del producto y tiene un adeudo pendiente. Rebaja el adeudo desde el catálogo (al registrar la entrada del producto) o sustitúyelo por otro producto componente. Mientras tanto puedes pausar la tarea o reportar falta de material.',
+                    'No se puede finalizar',
+                    { confirmButtonText: 'Entendido', type: 'warning' }
+                );
+                return;
+            }
+
             if ((task.status === 'En Proceso' || task.status === 'Pausada') && task.started_at) {
                 const startTime = new Date(task.started_at);
                 const elapsedMinutes = (Date.now() - startTime.getTime()) / (1000 * 60);
@@ -695,10 +716,6 @@ export default {
                     return;
                 }
             }
-
-            const pendingTasks = (production.tasks || []).filter(
-                (item) => item.status !== 'Terminada' && item.id !== task.id
-            );
 
             // Solo la última tarea abre el modal de merma, igual que en los detalles.
             if (pendingTasks.length > 0) {

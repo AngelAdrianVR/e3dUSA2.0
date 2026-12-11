@@ -154,6 +154,7 @@ Route::get('products-find-similar', [ProductController::class, 'findSimilar'])->
 Route::post('products/{product}/stock-movement', [ProductController::class, 'handleStockMovement'])->middleware('auth')->name('products.stock-movement');
 Route::get('catalog-products/{catalog_product}/stock-movements', [ProductController::class, 'stockMovements'])->middleware('auth')->name('catalog-products.stock-movements');
 Route::post('products/{product}/stock-shortages/{stockShortage}/resolve', [ProductController::class, 'resolveStockShortage'])->middleware('auth')->name('products.stock-shortage.resolve');
+Route::post('products/{product}/stock-shortages/{stockShortage}/substitute', [ProductController::class, 'substituteStockShortage'])->middleware('auth')->name('products.stock-shortage.substitute');
 Route::post('products-fetch-products', [ProductController::class, 'fetchProducts'])->middleware('auth')->name('products.fetch-products');
 Route::post('catalog-products/QR-search-catalog-product', [ProductController::class, 'QRSearchCatalogProduct'])->middleware('auth')->name('catalog-products.QR-search-catalog-product');
 Route::put('/products/{product}/simple-update', [ProductController::class, 'simpleUpdate'])->middleware('auth')->name('products.simple-update');
@@ -299,6 +300,7 @@ Route::post('sales/{sale}/invoice-media', [SaleController::class, 'uploadInvoice
 Route::post('sales/{sale}/invoice-documents/{document}/review', [SaleController::class, 'reviewInvoiceDocument'])->middleware('auth')->name('sales.invoice-document-review');
 Route::post('sales/{sale}/invoice-documents/{document}/delivery-review', [SaleController::class, 'markInvoiceDelivered'])->middleware('auth')->name('sales.invoice-document-delivery-review');
 Route::post('sales/{sale}/invoice-cancellation-requests', [SaleController::class, 'storeInvoiceCancellationRequest'])->middleware('auth')->name('sales.invoice-cancellation-requests.store');
+Route::put('sales/{sale}/invoice-cancellation-requests/{cancellationRequest}', [SaleController::class, 'updateInvoiceCancellationRequest'])->middleware('auth')->name('sales.invoice-cancellation-requests.update');
 Route::delete('sales/{sale}/invoice-media/{media}', [SaleController::class, 'destroyInvoiceMedia'])->middleware('auth')->name('sales.invoice-media.destroy');
 Route::get('sales/{sale}/invoice-files/{media}/download', [SaleController::class, 'downloadInvoiceFile'])->middleware('auth')->name('sales.invoice-files.download-file');
 Route::put('sales/authorize/{sale}', [SaleController::class, 'authorizeSale'])->middleware('auth')->name('sales.authorize');

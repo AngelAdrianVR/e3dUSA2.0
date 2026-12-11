@@ -1485,18 +1485,30 @@ class SaleController extends Controller
             ? array_values(array_filter($evidenceFiles))
             : ($evidenceFiles ? [$evidenceFiles] : []);
 
+        // Al editar una solicitud de cambios ya registrada, la evidencia anterior se
+        // conserva si el vendedor no adjunta una nueva imagen.
+        $hasExistingEvidence = $sale->hasInvoiceDocumentEvidence($document->folio);
+        $actionInput = $request->input('action');
+
         $validated = Validator::make(
             array_merge($request->except('evidence'), ['evidence' => $evidenceFiles]),
             [
                 'action' => ['required', Rule::in(['accept', 'request_changes', 'request_stamping'])],
                 'reason' => ['nullable', 'string', 'min:5', 'max:1000', 'required_if:action,request_changes'],
-                'evidence' => ['nullable', 'array', 'max:2', 'required_if:action,accept,request_changes'],
+                'evidence' => [
+                    'nullable',
+                    'array',
+                    'max:2',
+                    Rule::requiredIf(fn () => $actionInput === 'accept'
+                        || ($actionInput === 'request_changes' && ! $hasExistingEvidence)),
+                ],
                 'evidence.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             ],
             [
                 'action.in' => 'Acción de revisión no válida.',
                 'reason.required_if' => 'Escribe la justificación de los cambios solicitados.',
                 'reason.min' => 'La justificación debe tener al menos 5 caracteres.',
+                'evidence.required' => 'Adjunta al menos una evidencia fotográfica para marcar la pre-factura como aceptada o solicitar cambios.',
                 'evidence.required_if' => 'Adjunta al menos una evidencia fotográfica para marcar la pre-factura como aceptada o solicitar cambios.',
                 'evidence.array' => 'La evidencia debe enviarse como imágenes.',
                 'evidence.max' => 'Puedes adjuntar como máximo 2 imágenes de evidencia.',
@@ -1507,6 +1519,8 @@ class SaleController extends Controller
         )->validate();
 
         $action = $validated['action'];
+        $editingChangeRequest = $action === 'request_changes'
+            && $document->status === SaleInvoiceDocument::STATUS_CHANGES_REQUESTED;
 
         if ($action === 'request_stamping' && $document->status !== SaleInvoiceDocument::STATUS_ACCEPTED) {
             return back()->withErrors([
@@ -1542,7 +1556,9 @@ class SaleController extends Controller
                     'review_reason' => $reason,
                 ];
                 $message = "Se solicitaron CAMBIOS a la pre-factura {$documentFolio} de la {$saleFolio} por {$reviewer}. Motivo: {$reason}";
-                $successMessage = 'Solicitud de cambios registrada.';
+                $successMessage = $editingChangeRequest
+                    ? 'Solicitud de cambios actualizada.'
+                    : 'Solicitud de cambios registrada.';
                 break;
 
             default:
@@ -1562,7 +1578,7 @@ class SaleController extends Controller
         // La evidencia corresponde siempre a la última revisión de este folio y
         // se conserva como respaldo de la aceptación o de los cambios pedidos.
         // Al solicitar el timbrado no se reemplaza la evidencia ya registrada.
-        if (in_array($action, ['accept', 'request_changes'], true)) {
+        if (in_array($action, ['accept', 'request_changes'], true) && ! empty($evidenceFiles)) {
             $sale->clearInvoiceDocumentEvidence($documentFolio);
 
             foreach ($evidenceFiles as $evidenceFile) {
@@ -1721,6 +1737,94 @@ class SaleController extends Controller
         Log::info("Solicitud de cancelación de factura {$document->folio} registrada en la órden #{$sale->id} por el usuario {$user->id}");
 
         return back()->with('success', 'Solicitud de cancelación de factura registrada correctamente.');
+    }
+
+    /**
+     * Permite al vendedor corregir una solicitud de cancelación mientras siga
+     * pendiente (por ejemplo, si capturó mal el CTE, el motivo o la evidencia).
+     */
+    public function updateInvoiceCancellationRequest(Request $request, Sale $sale, InvoiceCancellationRequest $cancellationRequest)
+    {
+        $user = Auth::user();
+
+        $canRequest = (int) $sale->user_id === (int) $user->id
+            || $user->hasAnyPermission(['Editar ordenes de venta', 'Ver todas las ventas']);
+
+        abort_unless(
+            $canRequest,
+            403,
+            'Solo el vendedor de la orden puede editar la solicitud de cancelación.'
+        );
+
+        abort_unless((int) $cancellationRequest->sale_id === (int) $sale->id, 404);
+
+        if (! $cancellationRequest->isPending()) {
+            return back()->withErrors([
+                'cancellation_request' => 'Solo se puede editar una solicitud de cancelación pendiente.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'cte' => ['required', 'string', 'max:255'],
+            'reason_code' => ['required', Rule::in(array_keys(InvoiceCancellationRequest::REASONS))],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'evidence' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
+            'remove_evidence' => ['nullable', 'array'],
+            'remove_evidence.*' => ['integer'],
+        ], [
+            'cte.required' => 'Escribe el CTE.',
+            'reason_code.required' => 'Selecciona el motivo de la cancelación.',
+            'reason_code.in' => 'El motivo de la cancelación no es válido.',
+            'evidence.image' => 'La evidencia debe ser una imagen.',
+            'evidence.mimes' => 'La evidencia debe ser una imagen JPG, PNG o WEBP.',
+            'evidence.max' => 'La evidencia no debe superar los 10 MB.',
+        ]);
+
+        $removeEvidenceIds = collect($validated['remove_evidence'] ?? [])
+            ->map(fn ($id) => (int) $id)
+            ->filter()
+            ->values()
+            ->all();
+
+        // Debe quedar al menos una evidencia: la anterior que no se elimine o una nueva.
+        $remainingEvidence = $cancellationRequest->getMedia('request_evidence')
+            ->reject(fn ($media) => in_array((int) $media->id, $removeEvidenceIds, true));
+
+        if (! $request->hasFile('evidence') && $remainingEvidence->isEmpty()) {
+            return back()->withErrors([
+                'evidence' => 'Adjunta la evidencia fotográfica de la solicitud del cliente.',
+            ]);
+        }
+
+        $cancellationRequest->update([
+            'cte' => $validated['cte'],
+            'reason_code' => $validated['reason_code'],
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        if ($request->hasFile('evidence')) {
+            $cancellationRequest->clearMediaCollection('request_evidence');
+            $cancellationRequest->addMediaFromRequest('evidence')
+                ->withCustomProperties($this->uploaderProperties())
+                ->toMediaCollection('request_evidence');
+        } elseif (! empty($removeEvidenceIds)) {
+            $cancellationRequest->getMedia('request_evidence')
+                ->filter(fn ($media) => in_array((int) $media->id, $removeEvidenceIds, true))
+                ->each(fn ($media) => $media->delete());
+        }
+
+        $saleFolio = ($sale->type === 'muestra' ? 'OM-' : 'OV-') . $sale->id;
+        $message = "Se ACTUALIZÓ la solicitud de CANCELACIÓN de la factura {$cancellationRequest->folio} de la {$saleFolio}. "
+            . "Motivo: {$cancellationRequest->reason_label}.";
+
+        User::permission('Crear facturas')
+            ->get()
+            ->reject(fn ($notifiable) => (int) $notifiable->id === (int) $user->id)
+            ->each(fn ($notifiable) => $notifiable->notify(new BillingNotification($sale, $message)));
+
+        Log::info("Solicitud de cancelación de factura {$cancellationRequest->folio} actualizada en la órden #{$sale->id} por el usuario {$user->id}");
+
+        return back()->with('success', 'Solicitud de cancelación actualizada correctamente.');
     }
 
     /**

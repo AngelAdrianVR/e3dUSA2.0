@@ -388,6 +388,17 @@ class Sale extends Model implements HasMedia, Auditable
     }
 
     /**
+     * Indica si un folio de pre-factura ya tiene evidencia de revisión registrada.
+     */
+    public function hasInvoiceDocumentEvidence(string $folio): bool
+    {
+        return $this->media()
+            ->where('collection_name', 'pre_invoice_review_evidence')
+            ->get()
+            ->contains(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio);
+    }
+
+    /**
      * Elimina únicamente la evidencia de revisión de un documento de pre-factura.
      */
     public function clearInvoiceDocumentEvidence(string $folio): void

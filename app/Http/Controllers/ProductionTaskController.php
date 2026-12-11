@@ -86,6 +86,22 @@ class ProductionTaskController extends Controller
             }
 
             if ($newStatus === 'Terminada') {
+                // La última tarea no puede finalizarse mientras el producto conserve
+                // un adeudo sin rebajar ni sustituir.
+                $production = $production_task->production;
+
+                $isLastTask = !$production->tasks()
+                    ->where('id', '!=', $production_task->id)
+                    ->where('status', '!=', 'Terminada')
+                    ->exists();
+
+                if ($isLastTask && $production->saleProduct?->shortages()->where('quantity_pending', '>', 0)->exists()) {
+                    DB::rollBack();
+                    return back()->withErrors([
+                        'error' => 'No se puede finalizar la última tarea: la orden tiene un adeudo pendiente de rebajar o sustituir. Rebaja el adeudo desde el catálogo o sustitúyelo por otro producto; mientras tanto puedes pausar la tarea o reportar falta de material.',
+                    ]);
+                }
+
                 // --- VALIDACIÓN DE TIEMPO (BACKEND) ---
                 if (! $isSupervisor) {
                     if ($production_task->started_at) {

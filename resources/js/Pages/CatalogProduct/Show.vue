@@ -560,7 +560,7 @@
                             </div>
                         </div>
 
-                        <div class="flex items-center justify-between sm:justify-end gap-3 sm:gap-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-3 sm:gap-4">
                             <div class="text-right">
                                 <p class="text-[11px] uppercase tracking-wider text-gray-500 dark:text-gray-400">Se debe</p>
                                 <p class="font-bold text-amber-600 dark:text-amber-400">
@@ -570,17 +570,173 @@
                                     de {{ Number(shortage.order_product_quantity).toLocaleString('es-MX') }} en la orden
                                 </p>
                             </div>
-                            <SecondaryButton @click="resolveShortage(shortage)"
-                                :class="{ 'opacity-25': resolvingShortageId === shortage.id }"
-                                :disabled="resolvingShortageId === shortage.id || !activeStorage || Number(activeStorage.quantity) <= 0">
-                                Confirmar rebaja
-                            </SecondaryButton>
+                            <div class="flex flex-col justify-end gap-2">
+                                <button type="button" @click="openSubstituteModal(shortage)"
+                                    class="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold tracking-widest hover:bg-emerald-700 transition-colors">
+                                    <i class="fa-solid fa-right-left mr-2"></i> Sustituir producto
+                                </button>
+                                <SecondaryButton @click="resolveShortage(shortage)"
+                                    :class="{ 'opacity-25': resolvingShortageId === shortage.id }"
+                                    :disabled="resolvingShortageId === shortage.id || !activeStorage || Number(activeStorage.quantity) <= 0">
+                                    Confirmar rebaja
+                                </SecondaryButton>
+                            </div>
                         </div>
                     </li>
                 </ul>
 
                 <div class="mt-6 flex justify-end">
                     <CancelButton @click="showShortageModal = false">Cerrar</CancelButton>
+                </div>
+            </div>
+        </Modal>
+
+        <!-- Modal para sustituir un adeudo por otro producto componente -->
+        <Modal :show="showSubstituteModal" @close="closeSubstituteModal" maxWidth="2xl">
+            <div class="p-6 dark:bg-slate-800">
+                <div class="flex items-start space-x-3">
+                    <div class="size-10 flex-shrink-0 flex items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-300">
+                        <i class="fa-solid fa-right-left"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-medium text-gray-900 dark:text-gray-100">Sustituir producto</h2>
+                        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                            <template v-if="shortageToSubstitute">
+                                Se rebajarán {{ Number(shortageToSubstitute.quantity_pending).toLocaleString('es-MX') }}
+                                {{ shortageToSubstitute.measure_unit }} del producto sustituto para cubrir el adeudo de
+                                <span class="font-semibold">{{ shortageToSubstitute.product_name }}</span>
+                                de la orden {{ shortageToSubstitute.sale_folio }}.
+                            </template>
+                            <template v-else>
+                                Selecciona el producto con el que se cubrirá el adeudo.
+                            </template>
+                        </p>
+                    </div>
+                </div>
+
+                <div class="mt-5 space-y-3">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                            Producto sustituto <span class="text-emerald-500">*</span>
+                        </label>
+
+                        <!-- Buscador: se escribe el nombre o código y se listan las coincidencias -->
+                        <template v-if="!selectedSubstituteProduct">
+                            <div class="relative">
+                                <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-400"></i>
+                                <input v-model="substituteSearch" type="text" autocomplete="off"
+                                    :disabled="loadingSubstituteProducts"
+                                    placeholder="Escribe el nombre o código del producto..."
+                                    class="w-full rounded-lg border border-gray-300 dark:border-slate-600 bg-white dark:bg-slate-900 py-2 pl-9 pr-9 text-sm text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:border-emerald-500 focus:ring-emerald-500" />
+                                <i v-if="loadingSubstituteProducts"
+                                    class="fa-solid fa-circle-notch fa-spin absolute right-3 top-1/2 -translate-y-1/2 text-xs text-emerald-500"></i>
+                            </div>
+                            <p class="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                                {{ substituteSearch.trim()
+                                    ? (substituteSearchResults.length ? `${substituteSearchResults.length} coincidencia(s)` : 'Sin coincidencias')
+                                    : `Mostrando ${substituteSearchResults.length} de ${substituteProductOptions.length} productos. Escribe para filtrar.` }}
+                            </p>
+
+                            <div class="mt-2 max-h-56 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-700 divide-y divide-gray-100 dark:divide-slate-700/60">
+                                <button v-for="option in substituteSearchResults" :key="option.id" type="button"
+                                    @click="selectSubstituteProduct(option)"
+                                    class="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-emerald-50 dark:hover:bg-emerald-900/30 transition-colors">
+                                    <div class="size-10 shrink-0 rounded-md overflow-hidden bg-gray-100 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 flex items-center justify-center">
+                                        <img v-if="option.image_url" :src="option.image_url" @error="handleImageError"
+                                            :alt="option.name" class="w-full h-full object-cover" />
+                                        <i v-else class="fa-regular fa-image text-gray-400 text-sm"></i>
+                                    </div>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-sm font-semibold text-gray-800 dark:text-gray-100 truncate" :title="option.name">
+                                            {{ option.name }}
+                                        </p>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                                            Código: {{ option.code || '--' }}
+                                        </p>
+                                    </div>
+                                    <span class="shrink-0 text-xs font-bold"
+                                        :class="substituteProductStock(option) > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'">
+                                        {{ formatStock(substituteProductStock(option)) }} {{ option.measure_unit }}
+                                    </span>
+                                </button>
+                                <p v-if="!substituteSearchResults.length"
+                                    class="px-3 py-4 text-center text-xs italic text-gray-500 dark:text-gray-400">
+                                    {{ loadingSubstituteProducts ? 'Cargando productos...' : 'No se encontraron productos con ese nombre o código.' }}
+                                </p>
+                            </div>
+                        </template>
+
+                        <!-- Producto seleccionado: imagen con vista previa y datos relevantes -->
+                        <div v-else class="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-900/20 p-3">
+                            <div class="flex items-start gap-3">
+                                <button v-if="selectedSubstituteProduct.image_url" type="button"
+                                    @click="substituteImageExpanded = !substituteImageExpanded"
+                                    class="size-20 shrink-0 rounded-lg overflow-hidden border border-emerald-200 dark:border-emerald-800 bg-white cursor-zoom-in"
+                                    :title="substituteImageExpanded ? 'Cerrar vista grande' : 'Ver imagen en grande'">
+                                    <img :src="selectedSubstituteProduct.image_url" @error="handleImageError"
+                                        :alt="selectedSubstituteProduct.name" class="w-full h-full object-cover" />
+                                </button>
+                                <div v-else class="size-20 shrink-0 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-gray-100 dark:bg-slate-900 flex items-center justify-center">
+                                    <i class="fa-regular fa-image text-gray-400 text-2xl"></i>
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <p class="text-sm font-bold text-gray-900 dark:text-gray-100 truncate" :title="selectedSubstituteProduct.name">
+                                        {{ selectedSubstituteProduct.name }}
+                                    </p>
+                                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                                        Código: {{ selectedSubstituteProduct.code || '--' }}
+                                    </p>
+                                    <p class="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                                        Stock actual:
+                                        <span class="font-bold"
+                                            :class="substituteHasEnoughStock ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'">
+                                            {{ formatStock(substituteProductStock(selectedSubstituteProduct)) }}
+                                            {{ selectedSubstituteProduct.measure_unit }}
+                                        </span>
+                                    </p>
+                                    <p v-if="!substituteHasEnoughStock" class="text-[11px] font-semibold text-red-500">
+                                        No alcanza para cubrir {{ formatStock(shortageToSubstitute?.quantity_pending) }}
+                                        {{ shortageToSubstitute?.measure_unit }}.
+                                    </p>
+                                    <p v-if="selectedSubstituteProduct.image_url"
+                                        class="text-[10px] text-gray-500 dark:text-gray-400 italic">
+                                        Clic en la imagen para verla en grande.
+                                    </p>
+                                    <button type="button" @click="clearSubstituteSelection"
+                                        class="mt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:underline">
+                                        <i class="fa-solid fa-rotate-left mr-1"></i> Elegir otro producto
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Vista ampliada de la imagen, dentro del mismo modal -->
+                            <div v-if="substituteImageExpanded && selectedSubstituteProduct.image_url" class="mt-3 relative">
+                                <button type="button" @click="substituteImageExpanded = false"
+                                    class="absolute top-2 right-2 z-10 size-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-colors"
+                                    title="Cerrar vista grande">
+                                    <i class="fa-solid fa-xmark"></i>
+                                </button>
+                                <img :src="selectedSubstituteProduct.image_url" @error="handleImageError"
+                                    :alt="selectedSubstituteProduct.name"
+                                    class="w-full max-h-72 object-contain rounded-lg border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                        Al confirmar se registra una salida de inventario del producto sustituto y el adeudo se marca
+                        como resuelto por sustitución.
+                    </p>
+                </div>
+
+                <div class="mt-6 flex justify-end space-x-3">
+                    <CancelButton @click="closeSubstituteModal">Cancelar</CancelButton>
+                    <button type="button" @click="confirmSubstitute"
+                        :disabled="substitutingShortage || !substituteForm.product_id || !substituteHasEnoughStock"
+                        class="inline-flex items-center justify-center px-6 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold tracking-widest hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                        <i class="fa-solid fa-check mr-2"></i>
+                        {{ substitutingShortage ? 'Sustituyendo...' : 'Confirmar sustitución' }}
+                    </button>
                 </div>
             </div>
         </Modal>
@@ -707,6 +863,18 @@ export default {
             showShortageModal: false,
             resolvingShortageId: null,
 
+            // Sustitución de adeudos por otro producto componente
+            showSubstituteModal: false,
+            shortageToSubstitute: null,
+            substituteForm: {
+                product_id: null,
+            },
+            substituteSearch: '',
+            substituteImageExpanded: false,
+            substituteProducts: [],
+            loadingSubstituteProducts: false,
+            substitutingShortage: false,
+
             // Historial de movimientos con carga por lotes
             stockMovementsList: [],
             stockMovementsPage: 1,
@@ -737,6 +905,38 @@ export default {
                 (total, shortage) => total + Number(shortage.quantity_pending || 0),
                 0
             );
+        },
+
+        // Productos componente disponibles para sustituir el adeudo seleccionado
+        substituteProductOptions() {
+            const originalId = Number(this.shortageToSubstitute?.product_id);
+
+            return this.substituteProducts.filter((product) => Number(product.id) !== originalId);
+        },
+        selectedSubstituteProduct() {
+            return this.substituteProducts.find(
+                (product) => Number(product.id) === Number(this.substituteForm.product_id)
+            ) || null;
+        },
+        substituteSearchResults() {
+            const terms = this.normalizeSearchText(this.substituteSearch).split(/\s+/).filter(Boolean);
+            const options = this.substituteProductOptions;
+
+            const matches = terms.length
+                ? options.filter((product) => {
+                    const haystack = this.normalizeSearchText(`${product.name || ''} ${product.code || ''}`);
+                    return terms.every((term) => haystack.includes(term));
+                })
+                : options;
+
+            // Sin búsqueda se muestran los primeros productos; al escribir se amplía el límite.
+            return matches.slice(0, terms.length ? 50 : 30);
+        },
+        substituteHasEnoughStock() {
+            if (!this.selectedSubstituteProduct || !this.shortageToSubstitute) return false;
+
+            return this.substituteProductStock(this.selectedSubstituteProduct)
+                >= Number(this.shortageToSubstitute.quantity_pending || 0);
         },
 
         // IMAGEN PRINCIPAL (Sabe si mostrar la imagen base o la variante)
@@ -1039,6 +1239,102 @@ export default {
                 );
             } finally {
                 this.resolvingShortageId = null;
+            }
+        },
+
+        async openSubstituteModal(shortage) {
+            this.shortageToSubstitute = shortage;
+            this.substituteForm.product_id = null;
+            this.substituteSearch = '';
+            this.substituteImageExpanded = false;
+            this.showSubstituteModal = true;
+
+            await this.fetchSubstituteProducts();
+        },
+        closeSubstituteModal() {
+            this.showSubstituteModal = false;
+            this.shortageToSubstitute = null;
+            this.substituteForm.product_id = null;
+            this.substituteSearch = '';
+            this.substituteImageExpanded = false;
+        },
+        async fetchSubstituteProducts() {
+            if (this.loadingSubstituteProducts) return;
+
+            this.loadingSubstituteProducts = true;
+
+            try {
+                const { data } = await axios.get(route('products.fetch-products-list'), {
+                    params: { components_only: 1 },
+                });
+
+                this.substituteProducts = Array.isArray(data) ? data : [];
+            } catch (error) {
+                console.error(error);
+                ElMessage.error('No se pudieron cargar los productos componentes.');
+            } finally {
+                this.loadingSubstituteProducts = false;
+            }
+        },
+        substituteProductStock(product) {
+            if (product && product.stock !== undefined && product.stock !== null) {
+                return Number(product.stock);
+            }
+
+            return (product?.storages || []).reduce(
+                (total, storage) => total + Number(storage.quantity || 0),
+                0
+            );
+        },
+        selectSubstituteProduct(product) {
+            this.substituteForm.product_id = product.id;
+            this.substituteSearch = '';
+            this.substituteImageExpanded = false;
+        },
+        clearSubstituteSelection() {
+            this.substituteForm.product_id = null;
+            this.substituteSearch = '';
+            this.substituteImageExpanded = false;
+        },
+        normalizeSearchText(value) {
+            return String(value || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase()
+                .trim();
+        },
+        formatStock(value) {
+            return Number(value || 0).toLocaleString('es-MX');
+        },
+        async confirmSubstitute() {
+            if (!this.shortageToSubstitute || !this.substituteForm.product_id) return;
+
+            this.substitutingShortage = true;
+
+            try {
+                const { data } = await axios.post(
+                    route('products.stock-shortage.substitute', [this.activeProduct.id, this.shortageToSubstitute.id]),
+                    { substitute_product_id: this.substituteForm.product_id }
+                );
+
+                ElMessage.success(data.message);
+                this.closeSubstituteModal();
+
+                router.reload({
+                    only: ['product', 'pending_shortages'],
+                    preserveScroll: true,
+                    onSuccess: () => {
+                        if (!this.activePendingShortages.length) {
+                            this.showShortageModal = false;
+                        }
+                    },
+                });
+            } catch (error) {
+                ElMessage.error(
+                    error.response?.data?.message || 'No se pudo aplicar la sustitución del producto.'
+                );
+            } finally {
+                this.substitutingShortage = false;
             }
         },
 
