@@ -36,6 +36,15 @@
                     <i class="fa-solid fa-lock mr-2"></i> Ya existe una OV vinculada
                 </button>
             </el-tooltip>
+            <el-tooltip v-if="sampleTracking.sale_id && canReleaseSampleLock"
+                content="Quitar el candado elimina la OV vinculada y permite editar el seguimiento"
+                placement="top">
+                <button @click="releaseSampleLock" :disabled="releasingLock"
+                    class="h-9 px-3 flex items-center justify-center rounded-lg bg-amber-300 hover:bg-amber-400 dark:bg-amber-800 dark:hover:bg-amber-700 transition-colors text-sm font-medium disabled:opacity-60 disabled:cursor-not-allowed">
+                    <i class="fa-solid fa-lock-open mr-2"></i>
+                    {{ releasingLock ? 'Liberando...' : 'Quitar candado' }}
+                </button>
+            </el-tooltip>
             <el-tooltip v-else-if="canCreateSampleSale && !sampleTracking.authorized_at"
                 content="Autoriza el seguimiento de muestra para poder crear la Orden de Venta" placement="top">
                 <button disabled
@@ -50,9 +59,9 @@
                 </button>
             </el-tooltip>
 
-            <el-tooltip :content="sampleTracking.authorized_at ? 'No puedes editarla una vez autorizada' : 'Editar Seguimiento'" placement="top">
-                <Link :href="sampleTracking.authorized_at ? '' : route('sample-trackings.edit', sampleTracking.id)">
-                    <button :disabled="sampleTracking.authorized_at" 
+            <el-tooltip :content="canEditSampleTracking ? 'Editar Seguimiento' : 'No puedes editarla una vez autorizada'" placement="top">
+                <Link :href="canEditSampleTracking ? route('sample-trackings.edit', sampleTracking.id) : ''">
+                    <button :disabled="!canEditSampleTracking" 
                         class="size-9 flex items-center justify-center rounded-lg bg-gray-200 hover:bg-gray-300 dark:bg-slate-800 dark:hover:bg-slate-700 transition-colors disabled:cursor-not-allowed disabled:opacity-50">
                         <i class="fa-solid fa-pencil text-sm"></i>
                     </button>
@@ -392,6 +401,7 @@ export default {
             showStockModal: false,
             stockModalAction: 'create', // 'create' = crear OV | 'register' = solo registrar productos
             isPreparingSale: false,
+            releasingLock: false,
         };
     },
     components: {
@@ -414,6 +424,12 @@ export default {
         canCreateSampleSale() {
             return !this.sampleTracking.will_be_returned
                 && this.$page.props.auth.user.permissions.includes('Crear ordenes de venta');
+        },
+        canReleaseSampleLock() {
+            return this.$page.props.auth.user.permissions.includes('Liberar edición de seguimientos de muestra');
+        },
+        canEditSampleTracking() {
+            return !this.sampleTracking.authorized_at || !!this.sampleTracking.edition_unlocked_at;
         },
         // Productos nuevos del seguimiento que aún no están registrados en "Muestras y regalos"
         pendingProposalItems() {
@@ -608,6 +624,32 @@ export default {
                 ElMessage.error('Ocurrió un error al autorizar el seguimiento de muestra');
                 console.error(err);
             }
+        },
+        releaseSampleLock() {
+            ElMessageBox.confirm(
+                `Al quitar el candado se eliminará la Orden de Venta vinculada OM-${String(this.sampleTracking.sale_id).padStart(4, '0')} y se liberará la edición del seguimiento. Después de actualizar el seguimiento de muestra deberás crear de nuevo la OV. ¿Continuar?`,
+                'Quitar candado',
+                {
+                    confirmButtonText: 'Sí, quitar candado',
+                    cancelButtonText: 'Cancelar',
+                    type: 'warning',
+                }
+            ).then(() => {
+                this.releasingLock = true;
+
+                this.$inertia.post(route('sample-trackings.release-lock', this.sampleTracking.id), {}, {
+                    preserveScroll: true,
+                    onSuccess: () => {
+                        ElMessage.success('Se quitó el candado y se eliminó la OV vinculada. Actualiza el seguimiento y crea de nuevo la OV.');
+                    },
+                    onError: (errors) => {
+                        ElMessage.error(Object.values(errors)[0] ?? 'No se pudo quitar el candado.');
+                    },
+                    onFinish: () => {
+                        this.releasingLock = false;
+                    },
+                });
+            }).catch(() => {});
         },
     }
 };

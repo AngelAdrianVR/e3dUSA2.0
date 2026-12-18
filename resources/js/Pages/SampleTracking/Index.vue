@@ -184,7 +184,7 @@
                                                     </svg>Ver
                                                 </el-dropdown-item>
                                                 <el-dropdown-item
-                                                    v-if="scope.row.status === 'Pendiente' && $page.props.auth.user.permissions.includes('Editar muestras')"
+                                                    v-if="(scope.row.status === 'Pendiente' || scope.row.edition_unlocked_at) && $page.props.auth.user.permissions.includes('Editar muestras')"
                                                     :command="'edit-' + scope.row.id">
                                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-4 mr-2">
                                                         <path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
@@ -204,6 +204,11 @@
                                                 </el-dropdown-item>
                                                 <el-dropdown-item v-if="scope.row.sale_id" :command="'viewSale-' + scope.row.sale_id">
                                                     <i class="fa-solid fa-file-invoice mr-2 text-emerald-500 w-4"></i>Ver OM-{{ scope.row.sale_id.toString().padStart(4, '0') }}
+                                                </el-dropdown-item>
+                                                <el-dropdown-item
+                                                    v-if="scope.row.sale_id && $page.props.auth.user.permissions.includes('Liberar edición de seguimientos de muestra')"
+                                                    :command="'releaseLock-' + scope.row.id">
+                                                    <i class="fa-solid fa-lock-open mr-2 text-amber-500 w-4"></i>Quitar candado
                                                 </el-dropdown-item>
                                                 <el-dropdown-item
                                                     v-if="!scope.row.sale_id && !scope.row.will_be_returned && !scope.row.authorized_at && $page.props.auth.user.permissions.includes('Crear ordenes de venta')"
@@ -262,7 +267,7 @@ import MuestraProductsStockModal from "@/Components/MyComponents/MuestraProducts
 import LoadingIsoLogo from '@/Components/MyComponents/LoadingIsoLogo.vue';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { Link } from "@inertiajs/vue3";
 
 export default {
@@ -351,6 +356,11 @@ export default {
                 return;
             }
 
+            if (action === 'releaseLock') {
+                this.releaseLock(id);
+                return;
+            }
+
             // Acciones relacionadas con la Orden de Venta de muestra/regalo
             if (action === 'createSale') {
                 const row = this.tableData.find(item => String(item.id) === String(id));
@@ -373,6 +383,34 @@ export default {
             }
 
             this.$inertia.get(route(`sample-trackings.${action}`, id));
+        },
+        releaseLock(sampleTrackingId) {
+            const row = this.tableData.find(item => String(item.id) === String(sampleTrackingId));
+
+            ElMessageBox.confirm(
+                `Al quitar el candado se eliminará la Orden de Venta vinculada OM-${String(row?.sale_id ?? '').padStart(4, '0')} y se liberará la edición del seguimiento. Después de actualizar el seguimiento de muestra deberás crear de nuevo la OV. ¿Continuar?`,
+                'Quitar candado',
+                {
+                    confirmButtonText: 'Sí, quitar candado',
+                    cancelButtonText: 'Cancelar',
+                    type: 'warning',
+                }
+            ).then(() => {
+                this.$inertia.post(route('sample-trackings.release-lock', sampleTrackingId), {}, {
+                    preserveScroll: true,
+                    onSuccess: () => {
+                        const index = this.tableData.findIndex(item => String(item.id) === String(sampleTrackingId));
+                        if (index !== -1) {
+                            this.tableData[index].sale_id = null;
+                            this.tableData[index].edition_unlocked_at = new Date().toISOString();
+                        }
+                        ElMessage.success('Se quitó el candado y se eliminó la OV vinculada. Actualiza el seguimiento y crea de nuevo la OV.');
+                    },
+                    onError: (errors) => {
+                        ElMessage.error(Object.values(errors)[0] ?? 'No se pudo quitar el candado.');
+                    },
+                });
+            }).catch(() => {});
         },
         // Autoriza el seguimiento directamente desde la tabla, sin salir del index
         async authorize(sampleTrackingId) {

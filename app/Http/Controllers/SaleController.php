@@ -653,7 +653,7 @@ class SaleController extends Controller
             'branch:id,name,rfc,business_name,address,post_code,status,parent_branch_id',
             'branch.parent:id,name,rfc,business_name',
             'media',
-            'invoiceDocuments',
+            'invoiceDocuments.versions',
             'cancellationRequests.media',
             'user:id,name',
             'productions.tasks', 
@@ -1244,6 +1244,7 @@ class SaleController extends Controller
         abort_unless($user->hasPermissionTo('Crear facturas'), 403, 'Solo el personal encargado de facturas puede subir estos archivos.');
 
         $invoiceKind = $request->input('invoice_kind') === 'pre_invoice' ? 'pre_invoice' : 'invoice';
+        $isPreInvoice = $invoiceKind === 'pre_invoice';
 
         // Cada archivo se vincula al folio (documento) seleccionado por el usuario.
         $document = null;
@@ -1256,37 +1257,50 @@ class SaleController extends Controller
             abort_unless($document, 422, 'El folio seleccionado no pertenece a esta orden.');
         }
 
+        $uploader = $this->uploaderProperties();
+
         $customProperties = array_merge(
             $document ? ['folio' => $document->folio, 'document_type' => $invoiceKind] : [],
-            $this->uploaderProperties()
+            $uploader
         );
 
         // Se normalizan los archivos a arreglos para aceptar tanto una selección
         // múltiple como la subida de un solo archivo.
         $toFilesArray = fn ($files) => is_array($files) ? array_values(array_filter($files)) : ($files ? [$files] : []);
 
-        $pdfFiles = $toFilesArray($request->file($invoiceKind === 'pre_invoice' ? 'pre_invoice_pdf' : 'invoice_pdf'));
-        $xmlFiles = $toFilesArray($request->file($invoiceKind === 'pre_invoice' ? 'pre_invoice_xml' : 'invoice_xml'));
+        $pdfFiles = $toFilesArray($request->file($isPreInvoice ? 'pre_invoice_pdf' : 'invoice_pdf'));
+        // La pre-factura solo se maneja en PDF; el XML es exclusivo del timbrado.
+        $xmlFiles = $isPreInvoice ? [] : $toFilesArray($request->file('invoice_xml'));
 
-        $collections = $invoiceKind === 'pre_invoice'
-            ? ['pre_invoice_pdf' => $pdfFiles, 'pre_invoice_xml' => $xmlFiles]
+        $collections = $isPreInvoice
+            ? ['pre_invoice_pdf' => $pdfFiles]
             : ['invoice_pdf' => $pdfFiles, 'invoice_xml' => $xmlFiles];
 
-        $prefix = $invoiceKind === 'pre_invoice' ? 'pre_invoice_' : 'invoice_';
+        $prefix = $isPreInvoice ? 'pre_invoice_' : 'invoice_';
 
-        Validator::make(
-            [$prefix . 'pdf' => $pdfFiles, $prefix . 'xml' => $xmlFiles],
-            [
-                $prefix . 'pdf' => ['array'],
-                $prefix . 'pdf.*' => ['file', 'mimes:pdf', 'max:10240'],
-                $prefix . 'xml' => ['array'],
-                $prefix . 'xml.*' => ['file', 'mimes:xml,txt', 'max:10240'],
-            ]
-        )->validate();
+        $rules = [
+            $prefix . 'pdf' => ['array'],
+            $prefix . 'pdf.*' => ['file', 'mimes:pdf', 'max:10240'],
+        ];
+
+        if (! $isPreInvoice) {
+            $rules[$prefix . 'xml'] = ['array'];
+            $rules[$prefix . 'xml.*'] = ['file', 'mimes:xml,txt', 'max:10240'];
+        }
+
+        Validator::make([$prefix . 'pdf' => $pdfFiles, $prefix . 'xml' => $xmlFiles], $rules)->validate();
+
+        if ($isPreInvoice && ! empty($toFilesArray($request->file('pre_invoice_xml')))) {
+            return back()->withErrors([
+                'invoice_files' => 'La pre-factura no lleva XML; el XML solo se adjunta en la factura timbrada.',
+            ]);
+        }
 
         if (empty($pdfFiles) && empty($xmlFiles)) {
             return back()->withErrors([
-                'invoice_files' => 'Selecciona al menos un archivo (PDF o XML).',
+                'invoice_files' => $isPreInvoice
+                    ? 'Selecciona el archivo PDF de la pre-factura.'
+                    : 'Selecciona al menos un archivo (PDF o XML).',
             ]);
         }
 
@@ -1297,7 +1311,9 @@ class SaleController extends Controller
             foreach ($collections as $collection => $files) {
                 if (count($files) > 1) {
                     return back()->withErrors([
-                        'invoice_files' => 'Solo se permite un archivo por folio. Activa la carga de múltiples archivos en Configuraciones para subir varios.',
+                        'invoice_files' => $isPreInvoice
+                            ? 'Solo se permite un archivo PDF por versión de la pre-factura.'
+                            : 'Solo se permite un archivo por folio. Activa la carga de múltiples archivos en Configuraciones para subir varios.',
                     ]);
                 }
 
@@ -1307,13 +1323,26 @@ class SaleController extends Controller
                         ->get()
                         ->contains(fn ($media) => ($media->custom_properties['folio'] ?? null) === $documentFolio);
 
-                    if ($alreadyUploaded) {
+                    // En la pre-factura un archivo nuevo genera una versión adicional
+                    // para conservar el historial; la restricción aplica a facturas.
+                    if ($alreadyUploaded && ! $isPreInvoice) {
                         return back()->withErrors([
                             'invoice_files' => 'Este folio ya tiene un archivo de ese tipo. Elimínalo antes de subir otro.',
                         ]);
                     }
                 }
             }
+        }
+
+        // Cada carga de pre-factura se guarda en una versión; si el folio ya tiene
+        // archivos, se crea una versión nueva y se conserva la anterior.
+        if ($isPreInvoice && $document) {
+            $preInvoiceVersion = $document->versionForNewPrefactura($uploader['uploaded_by_name'] ?? null);
+
+            $customProperties = array_merge($customProperties, [
+                'version_id' => $preInvoiceVersion->id,
+                'version_number' => $preInvoiceVersion->version_number,
+            ]);
         }
 
         foreach ($collections as $collection => $files) {
@@ -1334,11 +1363,13 @@ class SaleController extends Controller
         ]));
         $uploadedLabel = implode(' y ', $uploadedTypes);
 
-        if ($invoiceKind === 'pre_invoice') {
+        if ($isPreInvoice) {
             $previousStatus = $document?->status;
 
             if ($document) {
-                // Una pre-factura nueva reinicia la revisión de ese folio.
+                // Una pre-factura actualizada inicia una revisión nueva para la
+                // versión recién creada. El historial de versiones anteriores,
+                // con su motivo y evidencia, se conserva intacto.
                 $document->update([
                     'status' => null,
                     'review_reason' => null,
@@ -1347,7 +1378,6 @@ class SaleController extends Controller
                     'stamping_requested_at' => null,
                     'stamping_requested_by_name' => null,
                 ]);
-                $sale->clearInvoiceDocumentEvidence($document->folio);
             } else {
                 // Compatibilidad con archivos sin folio asignado.
                 $resetData = [
@@ -1364,7 +1394,6 @@ class SaleController extends Controller
                 }
 
                 $sale->update($resetData);
-                $sale->clearMediaCollection('pre_invoice_review_evidence');
             }
 
             if ($sale->user && (int) $sale->user->id !== (int) $user->id) {
@@ -1485,9 +1514,13 @@ class SaleController extends Controller
             ? array_values(array_filter($evidenceFiles))
             : ($evidenceFiles ? [$evidenceFiles] : []);
 
+        // La revisión aplica sobre la versión vigente del folio; las versiones
+        // anteriores conservan su propio motivo y su evidencia.
+        $currentVersion = $document->ensureCurrentVersion();
+
         // Al editar una solicitud de cambios ya registrada, la evidencia anterior se
         // conserva si el vendedor no adjunta una nueva imagen.
-        $hasExistingEvidence = $sale->hasInvoiceDocumentEvidence($document->folio);
+        $hasExistingEvidence = $sale->hasInvoiceDocumentEvidence($document->folio, (int) $currentVersion->id);
         $actionInput = $request->input('action');
 
         $validated = Validator::make(
@@ -1574,18 +1607,27 @@ class SaleController extends Controller
         }
 
         $document->update($updates);
+        $currentVersion->update(array_intersect_key($updates, array_flip([
+            'status',
+            'review_reason',
+            'reviewed_at',
+            'reviewed_by_name',
+            'stamping_requested_at',
+            'stamping_requested_by_name',
+        ])));
 
-        // La evidencia corresponde siempre a la última revisión de este folio y
-        // se conserva como respaldo de la aceptación o de los cambios pedidos.
-        // Al solicitar el timbrado no se reemplaza la evidencia ya registrada.
+        // La evidencia corresponde a la revisión de esta versión; las versiones
+        // anteriores conservan la suya. Al solicitar el timbrado no se reemplaza.
         if (in_array($action, ['accept', 'request_changes'], true) && ! empty($evidenceFiles)) {
-            $sale->clearInvoiceDocumentEvidence($documentFolio);
+            $sale->clearInvoiceDocumentVersionEvidence($documentFolio, (int) $currentVersion->id);
 
             foreach ($evidenceFiles as $evidenceFile) {
                 $sale->addMedia($evidenceFile)
                     ->withCustomProperties(array_merge([
                         'folio' => $documentFolio,
                         'document_type' => SaleInvoiceDocument::TYPE_PRE_INVOICE,
+                        'version_id' => $currentVersion->id,
+                        'version_number' => $currentVersion->version_number,
                     ], $this->uploaderProperties()))
                     ->toMediaCollection('pre_invoice_review_evidence');
             }
@@ -2182,33 +2224,7 @@ class SaleController extends Controller
      */
     private function revertMuestraStockForSale(Sale $sale): void
     {
-        $sale->load('saleProducts.product.storages');
-
-        foreach ($sale->saleProducts as $saleProduct) {
-            $product = $saleProduct->product;
-
-            if (!$product || $product->product_type !== MuestraProductService::PRODUCT_TYPE) {
-                continue;
-            }
-
-            $deducted = $saleProduct->quantity - $saleProduct->quantity_to_produce;
-
-            if ($deducted > 0) {
-                $storage = $product->storages->first();
-
-                if ($storage) {
-                    $storage->increment('quantity', $deducted);
-
-                    StockMovement::record([
-                        'product_id' => $product->id,
-                        'storage_id' => $storage->id,
-                        'quantity_change' => $deducted,
-                        'type' => 'Entrada',
-                        'notes' => "Reversión por Orden de Venta (Muestra/Regalo) #{$sale->id}",
-                    ]);
-                }
-            }
-        }
+        app(MuestraProductService::class)->revertSaleStock($sale);
     }
 
     public function branchSales(Branch $branch)

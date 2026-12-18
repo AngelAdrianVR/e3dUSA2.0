@@ -338,6 +338,7 @@ import SaleDetailsModal from "./Components/SaleDetailsModal.vue";
 import XmlInvoiceReader from "./Components/XmlInvoiceReader.vue";
 import { Link, router } from "@inertiajs/vue3";
 import { debounce } from 'lodash';
+import { enableUppercaseCopy } from "@/Composables/uppercaseCopy.js";
 
 export default {
     name: 'BillingDashboard',
@@ -379,6 +380,12 @@ export default {
     },
     created() {
         this.debouncedSearch = debounce(this.syncUrl, 500);
+    },
+    mounted() {
+        this.disableUppercaseCopy = enableUppercaseCopy();
+    },
+    beforeUnmount() {
+        this.disableUppercaseCopy?.();
     },
     methods: {
         formatCurrency(value) {

@@ -578,6 +578,7 @@ Route::put('sample-trackings-update-status/{sampleTracking}', [SampleTrackingCon
 Route::post('/sample-trackings/quick-store-branch', [SampleTrackingController::class, 'quickStoreBranch'])->name('sample-trackings.quick-store.branch');
 Route::post('/sample-trackings/{branch}/quick-store-contact', [SampleTrackingController::class, 'quickStoreContact'])->name('sample-trackings.quick-store.contact');
 Route::post('sample-trackings/{sampleTracking}/prepare-sale', [SampleTrackingController::class, 'prepareSale'])->middleware('auth')->name('sample-trackings.prepare-sale');
+Route::post('sample-trackings/{sampleTracking}/release-lock', [SampleTrackingController::class, 'releaseLock'])->middleware('auth')->name('sample-trackings.release-lock');
 
 
 // ------- Maintenances routes  -------------

@@ -314,17 +314,17 @@
                                 <i class="fa-solid fa-file-invoice text-indigo-500 mr-1"></i>Pre-factura {{ pair.preInvoice.folio }}
                             </span>
                             <div class="flex items-center gap-1">
-                                <el-tag size="small" :type="documentStatusType(pair.preInvoice.status)" effect="plain">
-                                    {{ documentStatusLabel(pair.preInvoice.status) }}
+                                <el-tag size="small" :type="documentStatusType(displayedVersionFor(pair.preInvoice)?.status)" effect="plain">
+                                    {{ documentStatusLabel(displayedVersionFor(pair.preInvoice)?.status) }}
                                 </el-tag>
-                                <button v-if="canUploadInvoiceFiles" type="button"
+                                <button v-if="canUploadInvoiceFiles && !hasPendingChangeRequest(pair.preInvoice)" type="button"
                                     :title="isEditingDocument(pair.preInvoice) ? 'Terminar edición' : 'Editar folio y archivos'"
                                     class="text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 px-1"
                                     @click.stop="toggleDocumentEdit(pair.preInvoice)">
                                     <i class="fa-solid text-xs"
                                         :class="isEditingDocument(pair.preInvoice) ? 'fa-xmark' : 'fa-pen-to-square'"></i>
                                 </button>
-                                <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar folio de pre-factura"
+                                <button v-if="canUploadInvoiceFiles && !hasPendingChangeRequest(pair.preInvoice)" type="button" title="Eliminar folio de pre-factura"
                                     class="text-gray-400 hover:text-red-500 px-1" @click.stop="deleteInvoiceDocument(pair.preInvoice)">
                                     <i class="fa-solid fa-trash-can text-xs"></i>
                                 </button>
@@ -343,90 +343,137 @@
                             </el-button>
                         </div>
 
-                        <template v-for="kind in ['pdf', 'xml']" :key="'pre-' + pair.preInvoice.id + '-' + kind">
-                            <div class="rounded border border-gray-200 dark:border-slate-700 px-2 py-1.5 mb-1 last:mb-0 bg-white/60 dark:bg-slate-900/40">
-                                <div class="flex items-center justify-between gap-2">
-                                    <div class="flex items-center gap-2 min-w-0">
-                                        <i :class="filesForDocument(pair.preInvoice, kind).length ? 'fa-solid fa-circle-check text-emerald-500' : 'fa-regular fa-circle text-gray-300 dark:text-gray-600'"></i>
-                                        <span class="text-[11px] font-bold uppercase text-gray-700 dark:text-gray-300">{{ kind === 'pdf' ? 'PDF' : 'XML' }}</span>
-                                        <span class="text-[11px] text-gray-500 dark:text-gray-400">
-                                            {{ filesForDocument(pair.preInvoice, kind).length ? `${filesForDocument(pair.preInvoice, kind).length} archivo(s)` : 'Sin archivo' }}
-                                        </span>
-                                    </div>
-                                </div>
-                                <FileDropzone
-                                    v-if="canUploadInvoiceFiles && (allowMultipleInvoiceFiles || !filesForDocument(pair.preInvoice, kind).length)"
-                                    class="mt-1.5"
-                                    :accept="kind === 'pdf' ? '.pdf,application/pdf' : '.xml,text/xml,application/xml'"
-                                    :multiple="allowMultipleInvoiceFiles"
-                                    :disabled="uploadingFile !== null"
-                                    :busy="uploadingFile === (pair.preInvoice.type + '-' + pair.preInvoice.id + '-' + kind)"
-                                    :label="`Subir ${kind === 'pdf' ? 'PDF' : 'XML'}`"
-                                    hint="Arrastra aquí o haz clic para seleccionar"
-                                    @files="sendInvoiceFiles(kind, $event, pair.preInvoice.type, pair.preInvoice.id)"
+                        <!-- Versión visible de la pre-factura (por defecto la más reciente) -->
+                        <div v-if="versionOptionsFor(pair.preInvoice).length" class="flex items-center gap-2 mb-2">
+                            <span class="text-[10px] font-bold uppercase text-gray-500 dark:text-gray-400">Versión</span>
+                            <el-select
+                                size="small"
+                                class="!w-56"
+                                :model-value="displayedVersionFor(pair.preInvoice)?.id"
+                                @change="selectVersionFor(pair.preInvoice, $event)"
+                            >
+                                <el-option
+                                    v-for="version in versionOptionsFor(pair.preInvoice)"
+                                    :key="version.id"
+                                    :value="version.id"
+                                    :label="versionOptionLabelFor(pair.preInvoice, version)"
                                 />
-                                <ul v-if="filesForDocument(pair.preInvoice, kind).length" class="mt-1 space-y-1">
-                                    <li v-for="file in filesForDocument(pair.preInvoice, kind)" :key="file.id" class="flex items-center justify-between gap-2">
-                                        <a :href="file.original_url" target="_blank"
-                                            class="text-xs text-blue-600 dark:text-blue-400 hover:underline truncate"
-                                            :title="file.file_name">
-                                            {{ file.file_name }}
-                                        </a>
-                                        <div class="flex items-center gap-2 shrink-0">
-                                            <el-select v-if="canUploadInvoiceFiles && isEditingDocument(pair.preInvoice)" size="small" style="width: 140px"
-                                                :model-value="fileFolioSelection(file)" placeholder="Mover a folio"
-                                                @change="assignInvoiceFile(file, $event)">
-                                                <el-option v-for="option in assignableFolios" :key="option.value"
-                                                    :label="option.label" :value="option.value" />
-                                            </el-select>
-                                            <a :href="route('sales.invoice-files.download-file', [sale.id, file.id])"
-                                                class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400" title="Descargar">
-                                                <i class="fa-solid fa-download text-xs"></i>
-                                            </a>
-                                            <button v-if="canUploadInvoiceFiles" type="button" title="Eliminar archivo"
-                                                class="text-gray-400 hover:text-red-500" @click="deleteInvoiceFile(file)">
-                                                <i class="fa-solid fa-trash-can text-xs"></i>
-                                            </button>
-                                        </div>
-                                    </li>
-                                </ul>
-                            </div>
-                        </template>
+                            </el-select>
+                        </div>
 
-                        <!-- Estado de la revisión de este folio -->
-                        <div v-if="pair.preInvoice.status === 'Cambios solicitados'"
+                        <p v-if="displayedVersionFor(pair.preInvoice)?.uploaded_at" class="text-[10px] text-gray-500 dark:text-gray-400 mb-1">
+                            Subida por {{ displayedVersionFor(pair.preInvoice).uploaded_by_name || 'N/A' }}
+                            el {{ formatDateTime(displayedVersionFor(pair.preInvoice).uploaded_at) }}
+                        </p>
+
+                        <!-- PDF de la versión seleccionada (la pre-factura no lleva XML) -->
+                        <div class="rounded border border-gray-200 dark:border-slate-700 px-2 py-1.5 bg-white/60 dark:bg-slate-900/40">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <i :class="filesForDocumentVersion(pair.preInvoice, displayedVersionFor(pair.preInvoice), 'pdf').length ? 'fa-solid fa-circle-check text-emerald-500' : 'fa-regular fa-circle text-gray-300 dark:text-gray-600'"></i>
+                                    <span class="text-[11px] font-bold uppercase text-gray-700 dark:text-gray-300">PDF</span>
+                                    <span class="text-[11px] text-gray-500 dark:text-gray-400">
+                                        {{ filesForDocumentVersion(pair.preInvoice, displayedVersionFor(pair.preInvoice), 'pdf').length ? `${filesForDocumentVersion(pair.preInvoice, displayedVersionFor(pair.preInvoice), 'pdf').length} archivo(s)` : 'Sin archivo' }}
+                                    </span>
+                                </div>
+                            </div>
+                            <ul v-if="filesForDocumentVersion(pair.preInvoice, displayedVersionFor(pair.preInvoice), 'pdf').length" class="mt-1 space-y-1">
+                                <li v-for="file in filesForDocumentVersion(pair.preInvoice, displayedVersionFor(pair.preInvoice), 'pdf')" :key="file.id" class="flex items-center justify-between gap-2">
+                                    <a :href="file.original_url" target="_blank"
+                                        class="text-xs text-blue-600 dark:text-blue-400 hover:underline truncate"
+                                        :title="file.file_name">
+                                        {{ file.file_name }}
+                                    </a>
+                                    <div class="flex items-center gap-2 shrink-0">
+                                        <el-select v-if="canUploadInvoiceFiles && isEditingDocument(pair.preInvoice)" size="small" style="width: 140px"
+                                            :model-value="fileFolioSelection(file)" placeholder="Mover a folio"
+                                            @change="assignInvoiceFile(file, $event)">
+                                            <el-option v-for="option in assignableFolios" :key="option.value"
+                                                :label="option.label" :value="option.value" />
+                                        </el-select>
+                                        <a :href="route('sales.invoice-files.download-file', [sale.id, file.id])"
+                                            class="text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400" title="Descargar">
+                                            <i class="fa-solid fa-download text-xs"></i>
+                                        </a>
+                                        <button v-if="canUploadInvoiceFiles && !hasPendingChangeRequest(pair.preInvoice)" type="button" title="Eliminar archivo"
+                                            class="text-gray-400 hover:text-red-500" @click="deleteInvoiceFile(file)">
+                                            <i class="fa-solid fa-trash-can text-xs"></i>
+                                        </button>
+                                    </div>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <!-- Carga de la pre-factura: primera versión o versión actualizada -->
+                        <div v-if="canUploadInvoiceFiles" class="mt-2">
+                            <FileDropzone
+                                v-if="!documentHasPreInvoiceFiles(pair.preInvoice)"
+                                :accept="'.pdf,application/pdf'"
+                                :multiple="allowMultipleInvoiceFiles"
+                                :disabled="uploadingFile !== null"
+                                :busy="uploadingFile === (pair.preInvoice.type + '-' + pair.preInvoice.id + '-pdf')"
+                                label="Subir PDF"
+                                hint="Primera versión de la pre-factura"
+                                @files="sendInvoiceFiles('pdf', $event, pair.preInvoice.type, pair.preInvoice.id)"
+                            />
+                            <div v-else-if="hasPendingChangeRequest(pair.preInvoice)" class="space-y-1.5">
+                                <el-button size="small" type="primary" plain
+                                    @click="togglePreInvoiceUpdateForm(pair.preInvoice)">
+                                    <i class="fa-solid fa-upload mr-1"></i> Subir pre-factura actualizada
+                                </el-button>
+                                <div v-if="showUpdateFormFor(pair.preInvoice)"
+                                    class="rounded border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-indigo-900/10 p-2">
+                                    <FileDropzone
+                                        :accept="'.pdf,application/pdf'"
+                                        :multiple="allowMultipleInvoiceFiles"
+                                        :disabled="uploadingFile !== null"
+                                        :busy="uploadingFile === (pair.preInvoice.type + '-' + pair.preInvoice.id + '-pdf')"
+                                        label="Subir PDF actualizado"
+                                        hint="Se guarda como nueva versión; la anterior y su historial se conservan"
+                                        @files="sendInvoiceFiles('pdf', $event, pair.preInvoice.type, pair.preInvoice.id)"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Estado de la revisión de la versión seleccionada -->
+                        <div v-if="displayedVersionFor(pair.preInvoice)?.status === 'Cambios solicitados'"
                             class="bg-amber-100/70 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-500/60 rounded p-2 text-[11px] mt-2 space-y-1 text-amber-800 dark:text-amber-200">
                             <p>
                                 <span class="font-bold uppercase">Motivo del cambio:</span>
-                                {{ pair.preInvoice.review_reason || 'Sin motivo registrado' }}
+                                {{ displayedVersionFor(pair.preInvoice).review_reason || 'Sin motivo registrado' }}
                             </p>
                             <p class="font-bold uppercase">
-                                Elimina los archivos actuales y sube los archivos modificados
+                                Sube la pre-factura actualizada; la versión anterior se conserva en el historial
                             </p>
                             <p>
-                                Solicitado por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}
+                                Solicitado por {{ displayedVersionFor(pair.preInvoice).reviewed_by_name || 'N/A' }}
+                                el {{ formatDateTime(displayedVersionFor(pair.preInvoice).reviewed_at) }}
                             </p>
                         </div>
-                        <p v-else-if="pair.preInvoice.status === 'Aceptada'" class="text-[11px] text-blue-700 dark:text-blue-300 mt-2">
-                            Aceptada por {{ pair.preInvoice.reviewed_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.reviewed_at) }}.
+                        <p v-else-if="displayedVersionFor(pair.preInvoice)?.status === 'Aceptada'" class="text-[11px] text-blue-700 dark:text-blue-300 mt-2">
+                            Aceptada por {{ displayedVersionFor(pair.preInvoice).reviewed_by_name || 'N/A' }}
+                            el {{ formatDateTime(displayedVersionFor(pair.preInvoice).reviewed_at) }}.
                         </p>
-                        <p v-else-if="pair.preInvoice.status === 'Timbrado solicitado'" class="text-[11px] text-emerald-700 dark:text-emerald-300 mt-2">
-                            Timbrado solicitado por {{ pair.preInvoice.stamping_requested_by_name || 'N/A' }} el {{ formatDateTime(pair.preInvoice.stamping_requested_at) }}.
+                        <p v-else-if="displayedVersionFor(pair.preInvoice)?.status === 'Timbrado solicitado'" class="text-[11px] text-emerald-700 dark:text-emerald-300 mt-2">
+                            Timbrado solicitado por {{ displayedVersionFor(pair.preInvoice).stamping_requested_by_name || 'N/A' }}
+                            el {{ formatDateTime(displayedVersionFor(pair.preInvoice).stamping_requested_at) }}.
                         </p>
                         <p v-else class="text-[11px] text-gray-500 dark:text-gray-400 mt-2">
-                            El vendedor puede aceptar, solicitar cambios o timbrado desde los detalles de la orden.
+                            Sin revisión registrada en esta versión.
                         </p>
 
-                        <!-- Evidencia de la revisión: se conserva visible sin importar el estado. -->
-                        <div v-if="evidenceForDocument(pair.preInvoice).length" class="mt-2 rounded border border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-700/40 p-2">
+                        <!-- Evidencia de la revisión de la versión seleccionada -->
+                        <div v-if="evidenceForDocumentVersion(pair.preInvoice, displayedVersionFor(pair.preInvoice)).length"
+                            class="mt-2 rounded border border-gray-200 dark:border-slate-600 bg-gray-50 dark:bg-slate-700/40 p-2">
                             <span class="text-[10px] font-bold uppercase text-gray-500 dark:text-gray-400">Evidencia de la aceptación / revisión</span>
                             <div class="flex flex-wrap gap-2 mt-1">
                                 <el-image
-                                    v-for="file in evidenceForDocument(pair.preInvoice)"
+                                    v-for="file in evidenceForDocumentVersion(pair.preInvoice, displayedVersionFor(pair.preInvoice))"
                                     :key="file.id"
                                     :src="file.original_url"
-                                    :preview-src-list="evidenceForDocument(pair.preInvoice).map((item) => item.original_url)"
-                                    :initial-index="evidenceForDocument(pair.preInvoice).findIndex((item) => item.id === file.id)"
+                                    :preview-src-list="evidenceForDocumentVersion(pair.preInvoice, displayedVersionFor(pair.preInvoice)).map((item) => item.original_url)"
+                                    :initial-index="evidenceForDocumentVersion(pair.preInvoice, displayedVersionFor(pair.preInvoice)).findIndex((item) => item.id === file.id)"
                                     :preview-teleported="true"
                                     fit="cover"
                                     class="size-16 rounded border border-gray-300 dark:border-slate-500 cursor-pointer"
@@ -440,6 +487,7 @@
                     </div>
 
                     <!-- Columna derecha: factura timbrada vigente (con acceso a la cancelada) -->
+                    <!-- El XML solo se muestra en la factura timbrada, nunca en la pre-factura. -->
                     <div v-if="pair.invoice || pair.cancelled" class="rounded-lg border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-slate-700/40 p-3">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                             <span class="text-xs font-bold uppercase text-gray-800 dark:text-gray-100">
@@ -850,6 +898,16 @@ import FileDropzone from "@/Components/MyComponents/FileDropzone.vue";
 import { useForm, router } from "@inertiajs/vue3";
 import { ElMessage, ElMessageBox } from 'element-plus';
 import axios from 'axios';
+import {
+    documentVersions,
+    latestDocumentVersion,
+    selectedDocumentVersion,
+    filesForVersion,
+    evidenceForVersion,
+    hasPreInvoiceFiles,
+    versionOptionLabel,
+    isChangeRequestPending,
+} from "@/Composables/preInvoiceVersions.js";
 
 export default {
     name: 'SaleDetailsModal',
@@ -953,7 +1011,7 @@ export default {
         // Archivos que quedaron sin folio (cargas anteriores o sin folio registrado).
         // Solo se consideran archivos de facturación: los de OCE u otros no son folios.
         unassignedMedia() {
-            const invoiceCollections = ['pre_invoice_pdf', 'pre_invoice_xml', 'invoice_pdf', 'invoice_xml'];
+            const invoiceCollections = ['pre_invoice_pdf', 'invoice_pdf', 'invoice_xml'];
 
             return this.mediaFiles.filter(
                 (file) => invoiceCollections.includes(file.collection_name) && !file.custom_properties?.folio
@@ -1030,6 +1088,10 @@ export default {
             editingDocumentId: null,
             documentFolioInputs: {},
             renamingDocumentId: null,
+            // Versión de pre-factura seleccionada por documento (por defecto la más reciente).
+            selectedVersionsByDocument: {},
+            // Documentos con el campo de "Subir pre-factura actualizada" desplegado.
+            preInvoiceUpdateForms: {},
         };
     },
     watch: {
@@ -1069,6 +1131,8 @@ export default {
                 this.showUnrelatedInvoiceForm = false;
                 this.editingDocumentId = null;
                 this.documentFolioInputs = {};
+                this.selectedVersionsByDocument = {};
+                this.preInvoiceUpdateForms = {};
             }
         }
     },
@@ -1283,8 +1347,12 @@ export default {
                 forceFormData: true,
                 preserveScroll: true,
                 preserveState: true,
-                onSuccess: (page) => {
-                    this.syncSaleFromPage(page);
+                onSuccess: async (page) => {
+                    if (invoiceKind === 'pre_invoice') {
+                        // La nueva versión queda seleccionada por defecto.
+                        this.resetDocumentVersionState(documentId);
+                    }
+                    await this.syncSaleFromPage(page);
                     this.$emit('saved');
                     ElMessage.success(
                         invoiceKind === 'pre_invoice'
@@ -1400,6 +1468,60 @@ export default {
                 && (file.custom_properties?.folio || null) === document.folio
             );
         },
+        // --- HISTORIAL DE VERSIONES DE LA PRE-FACTURA ---
+        versionOptionsFor(document) {
+            return documentVersions(document);
+        },
+        displayedVersionFor(document) {
+            return selectedDocumentVersion(document, this.selectedVersionsByDocument[document?.id]);
+        },
+        versionOptionLabelFor(document, version) {
+            const label = versionOptionLabel(version, latestDocumentVersion(document));
+
+            return version.uploaded_at
+                ? `${label} · ${this.formatDateTime(version.uploaded_at)}`
+                : label;
+        },
+        selectVersionFor(document, versionId) {
+            if (!document) return;
+
+            this.selectedVersionsByDocument = {
+                ...this.selectedVersionsByDocument,
+                [document.id]: versionId,
+            };
+        },
+        filesForDocumentVersion(document, version, kind = 'pdf') {
+            return filesForVersion(this.mediaFiles, document, version, kind);
+        },
+        evidenceForDocumentVersion(document, version) {
+            return evidenceForVersion(this.mediaFiles, document, version);
+        },
+        documentHasPreInvoiceFiles(document) {
+            return hasPreInvoiceFiles(this.mediaFiles, document);
+        },
+        hasPendingChangeRequest(document) {
+            return isChangeRequestPending(document);
+        },
+        showUpdateFormFor(document) {
+            return !!this.preInvoiceUpdateForms[document?.id];
+        },
+        togglePreInvoiceUpdateForm(document) {
+            if (!document) return;
+
+            this.preInvoiceUpdateForms = {
+                ...this.preInvoiceUpdateForms,
+                [document.id]: !this.preInvoiceUpdateForms[document.id],
+            };
+        },
+        resetDocumentVersionState(documentId) {
+            const selected = { ...this.selectedVersionsByDocument };
+            delete selected[documentId];
+            this.selectedVersionsByDocument = selected;
+            this.preInvoiceUpdateForms = {
+                ...this.preInvoiceUpdateForms,
+                [documentId]: false,
+            };
+        },
         documentStatusLabel(status) {
             const labels = {
                 'Aceptada': 'Aceptada',
@@ -1508,7 +1630,7 @@ export default {
             const label = isPreInvoice ? 'Pre-factura' : 'Factura';
 
             ElMessageBox.confirm(
-                `¿Eliminar ${label.toLowerCase()} ${document.folio}? También se eliminarán sus archivos PDF/XML y la evidencia de revisión.`,
+                `¿Eliminar ${label.toLowerCase()} ${document.folio}? También se eliminarán sus archivos y el historial de versiones.`,
                 `Eliminar ${label}`,
                 {
                     confirmButtonText: 'Eliminar',

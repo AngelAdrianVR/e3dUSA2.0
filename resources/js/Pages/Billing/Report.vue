@@ -128,7 +128,8 @@ import ApplicationLogo from '@/Components/ApplicationLogo.vue';
 import { Head } from '@inertiajs/vue3';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { computed } from 'vue';
+import { computed, onMounted, onBeforeUnmount } from 'vue';
+import { enableUppercaseCopy } from '@/Composables/uppercaseCopy.js';
 
 export default {
     components: {
@@ -201,6 +202,14 @@ export default {
         const printReport = () => {
             window.print();
         };
+
+        let disableUppercaseCopy = null;
+        onMounted(() => {
+            disableUppercaseCopy = enableUppercaseCopy();
+        });
+        onBeforeUnmount(() => {
+            disableUppercaseCopy?.();
+        });
 
         return {
             pageTitle,

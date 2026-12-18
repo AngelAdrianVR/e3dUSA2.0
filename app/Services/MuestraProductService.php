@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Brand;
 use App\Models\NewProductProposal;
 use App\Models\Product;
+use App\Models\Sale;
+use App\Models\StockMovement;
 use Illuminate\Support\Str;
 
 /**
@@ -81,6 +83,42 @@ class MuestraProductService
     /**
      * Genera un código único para el producto de muestra.
      */
+    /**
+     * Revierte el stock de "Muestras y regalos" descontado por una Orden de Venta
+     * de tipo muestra, por ejemplo cuando se elimina la OV vinculada para liberar
+     * la edición de su seguimiento.
+     */
+    public function revertSaleStock(Sale $sale): void
+    {
+        $sale->load('saleProducts.product.storages');
+
+        foreach ($sale->saleProducts as $saleProduct) {
+            $product = $saleProduct->product;
+
+            if (! $product || $product->product_type !== self::PRODUCT_TYPE) {
+                continue;
+            }
+
+            $deducted = $saleProduct->quantity - $saleProduct->quantity_to_produce;
+
+            if ($deducted > 0) {
+                $storage = $product->storages->first();
+
+                if ($storage) {
+                    $storage->increment('quantity', $deducted);
+
+                    StockMovement::record([
+                        'product_id' => $product->id,
+                        'storage_id' => $storage->id,
+                        'quantity_change' => $deducted,
+                        'type' => 'Entrada',
+                        'notes' => "Reversión por Orden de Venta (Muestra/Regalo) #{$sale->id}",
+                    ]);
+                }
+            }
+        }
+    }
+
     public function generateCode(): string
     {
         do {
