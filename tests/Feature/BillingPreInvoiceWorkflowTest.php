@@ -496,7 +496,7 @@ class BillingPreInvoiceWorkflowTest extends TestCase
         $this->assertTrue($invoice->is_independent);
     }
 
-    public function test_only_one_file_per_folio_is_allowed_when_multiple_files_setting_is_disabled(): void
+    public function test_pre_invoice_upload_creates_new_version_and_keeps_previous_when_multiple_files_disabled(): void
     {
         \App\Models\Setting::set(\App\Models\Setting::ALLOW_MULTIPLE_INVOICE_FILES, '0');
 
@@ -524,15 +524,104 @@ class BillingPreInvoiceWorkflowTest extends TestCase
             ])
             ->assertSessionHasNoErrors();
 
+        // Un archivo nuevo en el mismo folio se guarda como versión adicional.
         $this->actingAs($billing)
             ->post(route('sales.invoice-media', $sale), [
                 'invoice_kind' => 'pre_invoice',
                 'document_id' => $document->id,
                 'pre_invoice_pdf' => [UploadedFile::fake()->create('tres.pdf', 50, 'application/pdf')],
             ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertCount(2, $sale->fresh()->getMedia('pre_invoice_pdf'));
+        $this->assertCount(2, $document->fresh()->versions()->get());
+    }
+
+    public function test_pre_invoice_upload_rejects_xml_files(): void
+    {
+        [$sale, $document] = $this->makeSaleWithPreInvoice();
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->post(route('sales.invoice-media', $sale), [
+                'invoice_kind' => 'pre_invoice',
+                'document_id' => $document->id,
+                'pre_invoice_pdf' => [UploadedFile::fake()->create('prefactura.pdf', 50, 'application/pdf')],
+                'pre_invoice_xml' => [UploadedFile::fake()->create('prefactura.xml', 20, 'text/xml')],
+            ])
             ->assertSessionHasErrors(['invoice_files']);
 
-        $this->assertCount(1, $sale->fresh()->getMedia('pre_invoice_pdf'));
+        $this->assertCount(0, $sale->fresh()->getMedia('pre_invoice_pdf'));
+        $this->assertCount(0, $sale->fresh()->getMedia('pre_invoice_xml'));
+        $this->assertSame(0, $document->fresh()->versions()->count());
+    }
+
+    public function test_updating_pre_invoice_preserves_review_and_evidence_per_version(): void
+    {
+        [$sale, $document, $seller] = $this->makeSaleWithPreInvoice();
+        $billing = $this->makeBillingUser();
+
+        $this->actingAs($billing)
+            ->post(route('sales.invoice-media', $sale), [
+                'invoice_kind' => 'pre_invoice',
+                'document_id' => $document->id,
+                'pre_invoice_pdf' => [UploadedFile::fake()->create('prefactura-v1.pdf', 50, 'application/pdf')],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $document->refresh();
+        $v1 = $document->versions()->firstOrFail();
+        $this->assertSame(1, (int) $v1->version_number);
+
+        $this->actingAs($seller)
+            ->post(route('sales.invoice-document-review', [$sale, $document]), [
+                'action' => 'request_changes',
+                'reason' => 'Corregir el RFC del cliente en la pre-factura.',
+                'evidence' => [UploadedFile::fake()->createWithContent('evidencia.png', base64_decode(self::PNG))],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $v1->refresh();
+        $this->assertSame(SaleInvoiceDocument::STATUS_CHANGES_REQUESTED, $v1->status);
+        $this->assertStringContainsString('RFC', $v1->review_reason);
+
+        $evidence = $sale->fresh()->getMedia('pre_invoice_review_evidence');
+        $this->assertCount(1, $evidence);
+        $this->assertSame((int) $v1->id, (int) $evidence->first()->custom_properties['version_id']);
+
+        // Facturación sube la pre-factura corregida sin eliminar la anterior.
+        $this->actingAs($billing)
+            ->post(route('sales.invoice-media', $sale), [
+                'invoice_kind' => 'pre_invoice',
+                'document_id' => $document->id,
+                'pre_invoice_pdf' => [UploadedFile::fake()->create('prefactura-v2.pdf', 50, 'application/pdf')],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $document->refresh();
+        $this->assertNull($document->status);
+        $this->assertNull($document->review_reason);
+
+        $versions = $document->versions()->get();
+        $this->assertCount(2, $versions);
+        $v1 = $versions[0];
+        $v2 = $versions[1];
+
+        $this->assertSame(1, (int) $v1->version_number);
+        $this->assertSame(2, (int) $v2->version_number);
+        $this->assertSame(SaleInvoiceDocument::STATUS_CHANGES_REQUESTED, $v1->status);
+        $this->assertStringContainsString('RFC', $v1->review_reason);
+        $this->assertNull($v2->status);
+
+        $pdfs = $sale->fresh()->getMedia('pre_invoice_pdf');
+        $this->assertCount(2, $pdfs);
+        $this->assertCount(1, $pdfs->filter(fn ($file) => (int) ($file->custom_properties['version_id'] ?? 0) === (int) $v1->id));
+        $this->assertCount(1, $pdfs->filter(fn ($file) => (int) ($file->custom_properties['version_id'] ?? 0) === (int) $v2->id));
+
+        // La evidencia de la versión anterior se conserva.
+        $evidence = $sale->fresh()->getMedia('pre_invoice_review_evidence');
+        $this->assertCount(1, $evidence);
+        $this->assertSame((int) $v1->id, (int) $evidence->first()->custom_properties['version_id']);
     }
 
     public function test_saving_folios_keeps_the_link_between_pre_invoice_and_invoice(): void

@@ -64,7 +64,7 @@ class BillingDashboardController extends Controller
 
         // Relaciones requeridas por el modal de detalles (archivos, productos y cliente).
         $modalRelations = [
-            'contact', 'user', 'branch.parent', 'branch.media', 'media', 'invoiceDocuments',
+            'contact', 'user', 'branch.parent', 'branch.media', 'media', 'invoiceDocuments.versions',
             'saleProducts.product.media', 'saleProducts.product.parent.media', 'quote',
             'cancellationRequests.media',
         ];
@@ -134,7 +134,7 @@ class BillingDashboardController extends Controller
         // o timbrado). Se muestran en una tabla independiente arriba del lector de XML.
         $billingRequests = SaleInvoiceDocument::with([
                 'sale.user', 'sale.branch.parent', 'sale.branch.media', 'sale.media',
-                'sale.invoiceDocuments', 'sale.saleProducts.product.media',
+                'sale.invoiceDocuments.versions', 'sale.saleProducts.product.media',
                 'sale.saleProducts.product.parent.media', 'sale.quote',
                 'sale.cancellationRequests.media',
             ])
@@ -168,7 +168,7 @@ class BillingDashboardController extends Controller
         // misma tabla de solicitudes, resaltadas y con su propio tipo.
         $cancellationRequests = InvoiceCancellationRequest::with([
                 'sale.user', 'sale.branch.parent', 'sale.branch.media', 'sale.media',
-                'sale.invoiceDocuments', 'sale.saleProducts.product.media',
+                'sale.invoiceDocuments.versions', 'sale.saleProducts.product.media',
                 'sale.saleProducts.product.parent.media', 'sale.quote',
                 'sale.cancellationRequests.media', 'media',
             ])
@@ -468,7 +468,7 @@ class BillingDashboardController extends Controller
         if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             $sale->refresh();
             $sale->load([
-                'contact', 'user', 'branch.parent', 'branch.media', 'media', 'invoiceDocuments',
+                'contact', 'user', 'branch.parent', 'branch.media', 'media', 'invoiceDocuments.versions',
                 'saleProducts.product.media', 'saleProducts.product.parent.media', 'quote',
             ]);
 
@@ -516,12 +516,26 @@ class BillingDashboardController extends Controller
 
         $kind = str_ends_with($invoiceMedia->collection_name, '_xml') ? 'xml' : 'pdf';
 
+        if ($document->type === SaleInvoiceDocument::TYPE_PRE_INVOICE && $kind === 'xml') {
+            return back()->withErrors([
+                'folio' => 'La pre-factura solo maneja archivos PDF; el XML es exclusivo de la factura timbrada.',
+            ]);
+        }
+
+        $customProperties = array_merge($invoiceMedia->custom_properties ?? [], [
+            'folio' => $document->folio,
+            'document_type' => $document->type,
+        ]);
+
+        if ($document->type === SaleInvoiceDocument::TYPE_PRE_INVOICE) {
+            $version = $document->ensureCurrentVersion();
+            $customProperties['version_id'] = $version->id;
+            $customProperties['version_number'] = $version->version_number;
+        }
+
         $invoiceMedia->update([
             'collection_name' => $document->type . '_' . $kind,
-            'custom_properties' => array_merge($invoiceMedia->custom_properties ?? [], [
-                'folio' => $document->folio,
-                'document_type' => $document->type,
-            ]),
+            'custom_properties' => $customProperties,
         ]);
 
         // Un archivo nuevo en una factura timbrada exige que el vendedor vuelva
@@ -556,7 +570,7 @@ class BillingDashboardController extends Controller
         $sale->materializeLegacyInvoiceDocuments();
 
         $sale->load([
-            'contact', 'user', 'branch.parent', 'branch.media', 'media', 'invoiceDocuments',
+            'contact', 'user', 'branch.parent', 'branch.media', 'media', 'invoiceDocuments.versions',
             'saleProducts.product.media', 'saleProducts.product.parent.media', 'quote',
             'cancellationRequests.media',
         ]);

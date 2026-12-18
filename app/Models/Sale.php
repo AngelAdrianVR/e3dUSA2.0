@@ -312,12 +312,13 @@ class Sale extends Model implements HasMedia, Auditable
     }
 
     /**
-     * Indica si la pre-factura de un folio ya tiene archivos PDF/XML cargados.
+     * Indica si la pre-factura de un folio ya tiene su archivo PDF cargado.
+     * La pre-factura no lleva XML: el XML corresponde únicamente al timbrado.
      */
     public function hasPreInvoiceFiles(string $folio): bool
     {
         return $this->media()
-            ->whereIn('collection_name', ['pre_invoice_pdf', 'pre_invoice_xml'])
+            ->where('collection_name', 'pre_invoice_pdf')
             ->get()
             ->contains(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio);
     }
@@ -389,13 +390,24 @@ class Sale extends Model implements HasMedia, Auditable
 
     /**
      * Indica si un folio de pre-factura ya tiene evidencia de revisión registrada.
+     * Si se indica una versión, solo considera la evidencia de esa versión.
      */
-    public function hasInvoiceDocumentEvidence(string $folio): bool
+    public function hasInvoiceDocumentEvidence(string $folio, ?int $versionId = null): bool
     {
         return $this->media()
             ->where('collection_name', 'pre_invoice_review_evidence')
             ->get()
-            ->contains(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio);
+            ->contains(function ($file) use ($folio, $versionId) {
+                if (($file->custom_properties['folio'] ?? null) !== $folio) {
+                    return false;
+                }
+
+                if ($versionId === null) {
+                    return true;
+                }
+
+                return (int) ($file->custom_properties['version_id'] ?? 0) === $versionId;
+            });
     }
 
     /**
@@ -407,6 +419,20 @@ class Sale extends Model implements HasMedia, Auditable
             ->where('collection_name', 'pre_invoice_review_evidence')
             ->get()
             ->filter(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio)
+            ->each(fn ($file) => $file->delete());
+    }
+
+    /**
+     * Elimina la evidencia de una versión específica sin tocar la de versiones
+     * anteriores del mismo folio.
+     */
+    public function clearInvoiceDocumentVersionEvidence(string $folio, int $versionId): void
+    {
+        $this->media()
+            ->where('collection_name', 'pre_invoice_review_evidence')
+            ->get()
+            ->filter(fn ($file) => ($file->custom_properties['folio'] ?? null) === $folio
+                && (int) ($file->custom_properties['version_id'] ?? 0) === $versionId)
             ->each(fn ($file) => $file->delete());
     }
 
@@ -694,7 +720,8 @@ class Sale extends Model implements HasMedia, Auditable
         $this->addMediaCollection('invoice_pdf');
         $this->addMediaCollection('invoice_xml');
 
-        // Archivos de la pre-factura enviada al cliente (PDF y XML).
+        // Archivos de la pre-factura enviada al cliente (solo PDF). La colección
+        // pre_invoice_xml se conserva para poder leer cargas históricas.
         $this->addMediaCollection('pre_invoice_pdf');
         $this->addMediaCollection('pre_invoice_xml');
 

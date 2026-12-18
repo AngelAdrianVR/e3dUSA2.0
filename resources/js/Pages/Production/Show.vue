@@ -25,6 +25,12 @@
                         </svg>
                     </button>
                 </el-tooltip>
+                <el-tooltip v-if="hasQualityCertificate" content="Ver certificado de calidad" placement="top">
+                    <a :href="route('sales.quality-certificate', sale.id)" target="_blank" rel="noopener noreferrer"
+                        class="size-9 flex items-center justify-center rounded-lg bg-gray-200 hover:bg-gray-300 dark:bg-slate-800 dark:hover:bg-slate-700 transition-colors">
+                        <i class="fa-solid fa-certificate"></i>
+                    </a>
+                </el-tooltip>
                 <el-tooltip v-if="$page.props.auth.user.permissions.includes('Editar ordenes de produccion')" content="Editar Órden" placement="top">
                     <Link :href="route('productions.edit', sale.id)"
                         class="h-9 px-3 rounded-lg bg-gray-200 hover:bg-gray-300 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center text-sm transition-colors">
@@ -836,6 +842,12 @@ export default {
             return (this.sale.productions || []).some((production) =>
                 (production.tasks || []).some((task) => Number(task.operator_id) === Number(user?.id))
             );
+        },
+        // Mismo criterio que el show de venta: aplicar a productos EM / ET.
+        hasQualityCertificate() {
+            return this.sale.sale_products?.some(
+                (item) => item.product?.code?.includes('EM') || item.product?.code?.includes('ET')
+            ) ?? false;
         },
         formattedDate() {
             if (!this.sale.created_at) return 'N/A';

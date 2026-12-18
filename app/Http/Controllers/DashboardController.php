@@ -570,7 +570,7 @@ class DashboardController extends Controller
                         continue;
                     }
 
-                    if (! $hasFiles($document->folio, ['pre_invoice_pdf', 'pre_invoice_xml'])) {
+                    if (! $hasFiles($document->folio, ['pre_invoice_pdf'])) {
                         continue;
                     }
 

@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Branch;
 use App\Models\NewProductProposal;
 use App\Models\Product;
+use App\Models\Sale;
 use App\Models\SampleTracking;
 use App\Notifications\SampleAuthorizedNotification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Illuminate\Validation\Rule;
 use App\Models\User;
@@ -187,7 +189,7 @@ class SampleTrackingController extends Controller
 
     public function edit(SampleTracking $sampleTracking)
     {
-        if ($sampleTracking->authorized_at) {
+        if ($this->isLockedForEditing($sampleTracking)) {
             return redirect()->route('sample-trackings.show', $sampleTracking)
                 ->with('error.flash', 'No se puede editar una solicitud que ya ha sido autorizada.');
         }
@@ -203,7 +205,7 @@ class SampleTrackingController extends Controller
 
     public function update(Request $request, SampleTracking $sampleTracking)
     {
-        if ($sampleTracking->authorized_at) {
+        if ($this->isLockedForEditing($sampleTracking)) {
              return redirect()->route('sample-trackings.show', $sampleTracking)
                 ->with('error.flash', 'No se puede editar una solicitud que ya ha sido autorizada.');
         }
@@ -276,12 +278,74 @@ class SampleTrackingController extends Controller
                         ]);
                     }
                 }
+
+                // Al guardar la edición el candado vuelve a aplicarse.
+                if ($sampleTracking->edition_unlocked_at) {
+                    $sampleTracking->update(['edition_unlocked_at' => null]);
+                }
             });
         } catch (\Exception $e) {
             return back()->withErrors('Ocurrió un error inesperado al actualizar la solicitud: ' . $e->getMessage());
         }
 
         return to_route('sample-trackings.show', $sampleTracking)->with('success.flash', 'Solicitud de muestra actualizada correctamente');
+    }
+
+    /**
+     * Quita el candado de edición de un seguimiento con Orden de Venta vinculada:
+     * elimina la OV vinculada (revirtiendo el stock de muestra) y habilita la
+     * edición del seguimiento. Después de actualizarlo se debe crear de nuevo la OV.
+     */
+    public function releaseLock(Request $request, SampleTracking $sampleTracking, MuestraProductService $muestraProductService)
+    {
+        $permissionName = 'Liberar edición de seguimientos de muestra';
+        $user = $request->user();
+        $permissionExists = \Spatie\Permission\Models\Permission::where('name', $permissionName)->exists();
+
+        abort_unless(
+            $user && $permissionExists && $user->hasPermissionTo($permissionName),
+            403,
+            'No tienes permiso para liberar la edición de seguimientos de muestra.'
+        );
+
+        if (! $sampleTracking->sale_id) {
+            return back()->withErrors('Este seguimiento de muestra no tiene una Orden de Venta vinculada.');
+        }
+
+        try {
+            DB::transaction(function () use ($sampleTracking, $muestraProductService) {
+                $sale = Sale::find($sampleTracking->sale_id);
+
+                if ($sale) {
+                    if ($sale->type === 'muestra') {
+                        $muestraProductService->revertSaleStock($sale);
+                    }
+
+                    $sale->delete();
+                }
+
+                $sampleTracking->update([
+                    'sale_id' => null,
+                    'edition_unlocked_at' => now(),
+                ]);
+            });
+        } catch (\Exception $e) {
+            Log::error("Error al quitar el candado del seguimiento de muestra #{$sampleTracking->id}: " . $e->getMessage());
+
+            return back()->withErrors('Ocurrió un error al quitar el candado: ' . $e->getMessage());
+        }
+
+        Log::info("Candado de edición liberado en el seguimiento de muestra #{$sampleTracking->id} por el usuario " . $user->id);
+
+        return back()->with(
+            'success.flash',
+            'Se quitó el candado y se eliminó la Orden de Venta vinculada. Después de actualizar el seguimiento de muestra deberás crear de nuevo la OV.'
+        );
+    }
+
+    private function isLockedForEditing(SampleTracking $sampleTracking): bool
+    {
+        return $sampleTracking->authorized_at && ! $sampleTracking->edition_unlocked_at;
     }
 
     public function destroy(SampleTracking $sampleTracking)
