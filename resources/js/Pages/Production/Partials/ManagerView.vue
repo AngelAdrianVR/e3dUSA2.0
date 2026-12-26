@@ -119,7 +119,7 @@
                                 <div v-show="isCardExpanded(sale)" class="space-y-3 border-t border-gray-100 bg-gray-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/40">
                                     <div class="grid grid-cols-2 gap-3">
                                         <div>
-                                            <p class="text-[9px] font-semibold uppercase tracking-[0.14em] text-gray-400 dark:text-gray-500">Fecha promesa</p>
+                                            <p class="text-[9px] font-semibold uppercase tracking-[0.14em] text-gray-400 dark:text-gray-500">Fecha tentativa de entrega</p>
                                             <p class="mt-0.5 flex items-center gap-1.5 text-xs font-medium"
                                                 :class="isDateInPast(sale.promise_date) ? 'text-red-500' : 'text-gray-700 dark:text-gray-300'">
                                                 <i class="fa-regular fa-calendar text-[10px]"></i>

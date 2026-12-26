@@ -70,13 +70,15 @@ class UserController extends Controller
 
     public function show(User $user)
     {
-        // Solo los Super Administradores pueden consultar perfiles ajenos; el
-        // resto de los usuarios únicamente puede ver su propio perfil.
+        // Los Super Administradores y quienes tengan el permiso "Ver perfiles
+        // de personal" pueden consultar perfiles ajenos; el resto solo el suyo.
         $authUser = Auth::user();
         $canManage = (bool) $authUser?->hasRole('Super Administrador');
+        $canViewAnyProfile = $canManage
+            || (bool) $authUser?->getAllPermissions()->contains('name', 'Ver perfiles de personal');
 
         abort_unless(
-            $canManage || (int) $authUser?->id === (int) $user->id,
+            $canViewAnyProfile || (int) $authUser?->id === (int) $user->id,
             403,
             'Solo puedes consultar tu propio perfil.'
         );
@@ -288,6 +290,72 @@ class UserController extends Controller
                 'subtotal'                => round($subtotalSettlement, 2),
                 'adjustment'              => $adjustment,
                 'total_settlement'        => $totalSettlement,
+            ],
+        ]);
+    }
+
+    /**
+     * Muestra el formato imprimible de cálculo de vacaciones para un usuario.
+     */
+    public function vacationFormat(User $user)
+    {
+        $authUser = Auth::user();
+        $canView = (bool) $authUser?->hasRole('Super Administrador')
+            || (bool) $authUser?->getAllPermissions()->contains('name', 'Editar personal');
+
+        abort_unless(
+            $canView,
+            403,
+            'No tienes permiso para consultar formatos de vacaciones.'
+        );
+
+        $user->load('employeeDetail');
+
+        if (!$user->employeeDetail || !$user->employeeDetail->join_date) {
+            return redirect()->route('users.show', $user)->with('error', 'El empleado no tiene fecha de ingreso registrada.');
+        }
+
+        $employee = $user->employeeDetail;
+        $joinDate = Carbon::parse($employee->join_date)->startOfDay();
+        $referenceDate = Carbon::now()->startOfDay();
+
+        // El salario semanal cubre los 7 días de la semana (incluidos los de
+        // descanso), por eso el salario diario siempre se divide entre 7.
+        $weeklySalary = (float) $employee->week_salary;
+        $dailySalary = $weeklySalary / 7;
+
+        $vacationLogs = VacationLog::where('employee_detail_id', $employee->id)->get();
+        $workYears = $this->buildWorkYears($employee->join_date, $vacationLogs, $referenceDate);
+        $currentPeriod = collect($workYears)->firstWhere('is_current', true) ?? collect($workYears)->first();
+
+        $yearsWorked = (int) ($currentPeriod['year_number'] ?? ($joinDate->diffInYears($referenceDate) + 1));
+        $completedYears = max(0, $yearsWorked - 1);
+        $annualVacationDays = $this->getAnnualVacationDays($completedYears);
+
+        $availableDays = max(0, (float) ($currentPeriod['available_days'] ?? 0));
+        $vacationDays = (int) floor($availableDays);
+        $dailyPay = $vacationDays * $dailySalary;
+        $vacationPay = floor($dailyPay);
+        $vacationPremium = floor($dailyPay * 0.25);
+        $pendingDays = max(0, $annualVacationDays - $vacationDays);
+
+        return inertia('User/VacationFormat', [
+            'user' => $user,
+            'vacation' => [
+                'join_date' => $joinDate->toDateString(),
+                'date' => $referenceDate->toDateString(),
+                'year' => $referenceDate->year,
+                'week_salary' => round($weeklySalary, 2),
+                'days_of_week' => 7,
+                'daily_salary' => round($dailySalary, 7),
+                'years_worked' => $yearsWorked,
+                'annual_vacation_days' => $annualVacationDays,
+                'available_days' => round($availableDays, 2),
+                'vacation_days' => $vacationDays,
+                'pending_days' => $pendingDays,
+                'vacation_pay' => $vacationPay,
+                'vacation_premium' => $vacationPremium,
+                'total' => $vacationPay + $vacationPremium,
             ],
         ]);
     }

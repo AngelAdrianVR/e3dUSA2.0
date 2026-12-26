@@ -91,6 +91,7 @@
                             :index="index"
                             :saleStatus="sale.status"
                             :isReady="isShipmentReady(shipment)"
+                            :shippingReady="shippingReady"
                             @open-label="openLabelModal"
                             @open-confirmation="openConfirmationDialog"
                             @open-guide="openGuideModal"
@@ -115,7 +116,7 @@
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Fecha Promesa *</label>
+                        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Fecha tentativa de entrega *</label>
                         <el-date-picker v-model="newShipmentForm.promise_date" type="date" placeholder="Selecciona una fecha" format="YYYY/MM/DD" value-format="YYYY-MM-DD" class="!w-full" />
                         <p v-if="newShipmentForm.errors.promise_date" class="text-red-500 text-xs mt-1">{{ newShipmentForm.errors.promise_date }}</p>
                     </div>
@@ -524,6 +525,9 @@ export default {
         },
         hasProductsToShip() {
             return this.newShipmentForm.products.some(p => p.quantity > 0);
+        },
+        shippingReady() {
+            return this.sale?.status === 'Preparando Envío';
         }
     },
     methods: {

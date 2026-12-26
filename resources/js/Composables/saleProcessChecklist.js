@@ -172,7 +172,6 @@ export function buildSaleProcessChecklist(sale, options = {}) {
                     },
                 ],
             },
-            productionGroup,
             {
                 key: 'sample-tracking',
                 label: 'Seguimiento de muestra',

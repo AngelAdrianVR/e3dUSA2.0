@@ -86,7 +86,7 @@
 
                             <!-- Cliente y contacto: órdenes de venta y de muestra/regalo -->
                             <template v-if="isSaleLike">
-                                <div>
+                                <div :class="{ 'sale-field-missing': missingFields.branch_id }">
                                     <InputLabel value="Cliente*" />
                                      <div class="flex items-center space-x-2">
                                         <el-select v-model="form.branch_id" :disabled="form.quote_id ? true : false" filterable placeholder="Selecciona un cliente" class="!w-full" @change="handleBranchChange">
@@ -99,7 +99,7 @@
                                     <InputError :message="form.errors.branch_id" />
                                 </div>
 
-                                 <div>
+                                 <div :class="{ 'sale-field-missing': missingFields.contact_id }">
                                     <InputLabel value="Contacto*" />
                                     <div class="flex items-center space-x-2">
                                         <el-select v-model="form.contact_id" filterable placeholder="Selecciona un contacto" class="!w-full" no-data-text="Selecciona un cliente primero" :disabled="!form.branch_id">
@@ -119,18 +119,20 @@
                         <LoadingIsoLogo class="my-5" v-if="loadingClientProducts" />
 
                         <!-- COMPONENTE HIJO PARA PRODUCTOS (Modularizado con la lógica de Padres y Variantes) -->
-                        <SaleProductManager v-else
-                            ref="saleProductManager"
-                            v-model="form.products"
-                            :branch-id="form.branch_id"
-                            :sale-type="form.type"
-                            :available-products="availableBaseProducts"
-                            :client-products="clientProducts"
-                            :products-error="form.errors.products"
-                            :is-price-locked="form.type === 'venta' && !canEditPrices"
-                            :is-quantity-locked="form.type === 'venta' && !!form.quote_id && !canEditPrices"
-                            @base-product-assigned="handleBaseProductAssigned"
-                        />
+                        <div v-else :class="{ 'sale-field-missing': missingFields.products || missingFields.product_prices || missingFields.product_quantities }" class="rounded-lg">
+                            <SaleProductManager
+                                ref="saleProductManager"
+                                v-model="form.products"
+                                :branch-id="form.branch_id"
+                                :sale-type="form.type"
+                                :available-products="availableBaseProducts"
+                                :client-products="clientProducts"
+                                :products-error="form.errors.products"
+                                :is-price-locked="form.type === 'venta' && !canEditPrices"
+                                :is-quantity-locked="form.type === 'venta' && !!form.quote_id && !canEditPrices"
+                                @base-product-assigned="handleBaseProductAssigned"
+                            />
+                        </div>
 
                         <!-- PRODUCTOS NUEVOS DE LA MUESTRA QUE FALTAN POR REGISTRAR -->
                         <div v-if="form.type === 'muestra' && pendingSampleProducts.length" class="col-span-full mt-4 p-5 bg-amber-50 border border-amber-300 rounded-lg dark:bg-amber-900/20 dark:border-amber-700 shadow-sm">
@@ -171,7 +173,7 @@
                                 <span>Logística de la Orden</span>
                             </el-divider>
                             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
-                                <div>
+                                <div :class="{ 'sale-field-missing': missingFields.shipping_option }">
                                     <InputLabel value="Opciones de envío*" />
                                     <el-select :disabled="!form.products.length" v-model="form.shipping_option"
                                         placeholder="Selecciona">
@@ -182,7 +184,7 @@
                                     <InputError :message="form.errors.shipping_option" />
                                 </div>
                                 
-                                <div>
+                                <div :class="{ 'sale-field-missing': missingFields.freight_option }">
                                     <InputLabel value="Opción de Flete" />
                                     <el-select @change="handleFreightOption" v-model="form.freight_option" placeholder="Selecciona el flete" class="!w-full" :disabled="!!form.quote_id">
                                         <el-option label="Por cuenta del cliente" value="Por cuenta del cliente" />
@@ -205,7 +207,7 @@
                                         <a :href="route('quotes.show', form.quote_id)" target="_blank" class="text-blue-500 hover:underline font-medium">COT-{{ form.quote_id }}</a>
                                     </p>
                                 </div>
-                                <TextInput v-else-if="form.freight_option !== 'El cliente manda la guia'" label="Costo de Flete*" :error="form.errors.freight_option" v-model="form.freight_cost" type="number" :formatAsNumber="true">
+                                <TextInput v-else-if="form.freight_option !== 'El cliente manda la guia'" label="Costo de Flete*" :error="form.errors.freight_option" v-model="form.freight_cost" type="number" :formatAsNumber="true" :class="{ 'sale-field-missing': missingFields.freight_cost }">
                                     <template #icon-left><i class="fa-solid fa-dollar-sign"></i></template>
                                 </TextInput>
 
@@ -227,7 +229,7 @@
                                 </template>
 
                                 <!-- ENVÍOS / PARCIALIDADES -->
-                                <div v-if="form.products.length" class="col-span-full">
+                                <div v-if="form.products.length" class="col-span-full" :class="{ 'sale-field-missing-section': missingFields.shipments }">
                                     <div v-if="!form.shipping_option" class="text-sm text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-slate-800 p-3 rounded-lg">
                                         <p>Por favor, selecciona una opción de envío para configurar las parcialidades.</p>
                                     </div>
@@ -235,8 +237,8 @@
                                         <div v-for="(shipment, s_index) in form.shipments" :key="s_index" class="bg-gray-50 dark:bg-slate-800 p-4 rounded-lg border dark:border-slate-700">
                                             <h3 class="font-bold text-lg mb-3 text-gray-800 dark:text-gray-200">Parcialidad {{ s_index + 1 }}</h3>
                                             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
-                                                <div>
-                                                    <InputLabel value="Fecha promesa de embarque" />
+                                                <div :class="{ 'sale-field-missing': missingFields[`shipment_date_${s_index}`] }">
+                                                    <InputLabel value="Fecha tentativa de entrega *" />
                                                     <el-date-picker
                                                         v-model="shipment.promise_date"
                                                         type="date"
@@ -244,6 +246,7 @@
                                                         format="YYYY-MM-DD"
                                                         value-format="YYYY-MM-DD"
                                                         :disabled-date="disabledBeforeToday"
+                                                        @change="clearMissingField('shipment_date_' + s_index)"
                                                     />
                                                     <div v-if="form.errors[`shipments.${s_index}.promise_date`]" class="text-red-500 text-sm mt-1">
                                                     {{ form.errors[`shipments.${s_index}.promise_date`] }}
@@ -314,7 +317,7 @@
                         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
                             <TextInput v-if="form.type === 'venta'" label="OCE (Orden Compra Externa)" :error="form.errors.oce_name" v-model="form.oce_name" />
                             
-                            <div>
+                            <div :class="{ 'sale-field-missing': missingFields.currency }">
                                 <InputLabel value="Moneda general*" />
                                 <el-select v-model="form.currency" placeholder="Selecciona la moneda" class="!w-full">
                                     <el-option label="MXN (Peso Mexicano)" value="MXN" />
@@ -338,7 +341,7 @@
                             </div>
                             <div></div> <!-- Espaciador -->
 
-                            <div v-if="form.type === 'venta' && !hasOceFile" class="col-span-full">
+                            <div v-if="form.type === 'venta' && !hasOceFile" class="col-span-full" :class="{ 'sale-field-missing': missingFields.oce_status }">
                                 <InputLabel value="Estatus de OCE* (Dejar en blanco si adjuntas archivo)" />
                                 <el-select v-model="form.oce_status" placeholder="Selecciona el estatus" class="!w-full">
                                     <el-option label="NO MANEJA OC" value="NO MANEJA OC" />
@@ -346,6 +349,15 @@
                                     <el-option label="ENTREGA OC VS FACTURA" value="ENTREGA OC VS FACTURA" />
                                 </el-select>
                                 <InputError :message="form.errors.oce_status" />
+                            </div>
+
+                            <div v-if="form.type === 'venta' && form.oce_status === 'EN ESPERA DE OC'" class="col-span-full my-2" :class="{ 'sale-field-missing': missingFields.oce_request_evidence }">
+                                <InputLabel :value="requireOcRequestEvidence ? 'Evidencia fotográfica de solicitud de OC*' : 'Evidencia fotográfica de solicitud de OC (opcional)'" />
+                                <p class="text-xs text-gray-500 dark:text-gray-400 mb-2">
+                                    Adjunta una fotografía o captura de la solicitud de la OC al cliente (JPG, PNG o WEBP, máx. 5 MB).
+                                </p>
+                                <FileUploader @files-selected="form.oce_request_evidence = $event" :multiple="true" format="Imagen" :max-files="3" :max-file-size="5" />
+                                <InputError :message="form.errors.oce_request_evidence" />
                             </div>
 
                             <div class="col-span-full">
@@ -533,7 +545,7 @@ import SaleProductManager from "@/Pages/Sale/Components/SaleProductManager.vue";
 import ClientProductsDrawer from "@/Pages/Sale/Components/ClientProductsDrawer.vue";
 import MuestraProductsStockModal from "@/Components/MyComponents/MuestraProductsStockModal.vue";
 import VendorAssignmentAlert from "@/Components/MyComponents/VendorAssignmentAlert.vue";
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElNotification } from 'element-plus';
 import { useForm, router } from "@inertiajs/vue3"; // IMPORTANTE: Agregar router
 import axios from 'axios';
 
@@ -570,6 +582,7 @@ export default {
     },
     data() {
         return {
+            missingFields: {},
             isRedirecting: false, // Controla la pantalla de bloqueo
             // Artículos 'nuevos' del seguimiento de muestra que aún no están registrados en el catálogo
             pendingSampleProducts: [],
@@ -598,6 +611,7 @@ export default {
                 has_low_price: false, 
                 products: [],
                 oce_media: [],
+                oce_request_evidence: [],
                 anotherFiles: null,
                 shipping_option: null,
                 shipments: [], 
@@ -713,6 +727,9 @@ export default {
         // El estatus de OCE solo se captura cuando aún no se tiene el archivo de la OC.
         hasOceFile() {
             return Array.isArray(this.form.oce_media) && this.form.oce_media.length > 0;
+        },
+        requireOcRequestEvidence() {
+            return this.$page.props.settings?.require_oce_request_evidence !== false;
         }
     },
     watch: {
@@ -759,35 +776,194 @@ export default {
         },
         'form.shipping_option'(newValue) {
             this.generateShipmentPartials(newValue);
+            this.clearMissingField('shipping_option');
+        },
+        'form.branch_id'() {
+            this.clearMissingField('branch_id');
+            this.clearMissingField('contact_id');
+        },
+        'form.contact_id'() {
+            this.clearMissingField('contact_id');
+        },
+        'form.currency'() {
+            this.clearMissingField('currency');
+        },
+        'form.freight_option'() {
+            this.clearMissingField('freight_option');
+            this.clearMissingField('freight_cost');
+        },
+        'form.freight_cost'() {
+            this.clearMissingField('freight_cost');
+        },
+        'form.oce_status'() {
+            this.clearMissingField('oce_status');
+            this.clearMissingField('oce_request_evidence');
+        },
+        'form.oce_request_evidence': {
+            deep: true,
+            handler() {
+                this.clearMissingField('oce_request_evidence');
+            }
         },
         'form.products': {
             handler() {
                 if (this.isSaleLike) {
                     this.generateShipmentPartials(this.form.shipping_option);
                 }
+                this.clearMissingField('products');
+                this.clearMissingField('product_prices');
+                this.clearMissingField('product_quantities');
             },
             deep: true
         }
     },
     methods: {
+        clearMissingField(key) {
+            if (this.missingFields[key]) {
+                this.missingFields = { ...this.missingFields, [key]: false };
+            }
+        },
+        scrollToFirstMissingField() {
+            this.$nextTick(() => {
+                const root = this.$refs.formContainer || this.$el;
+                const firstMissing = root?.querySelector?.('.sale-field-missing, .sale-field-missing-section');
+                if (firstMissing) {
+                    firstMissing.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            });
+        },
+        notifyMissingFields(labels, title = 'Faltan datos por llenar') {
+            ElNotification({
+                title,
+                message: labels.map(label => `• ${label}`).join('<br>'),
+                type: title === 'Faltan datos por llenar' ? 'warning' : 'error',
+                dangerouslyUseHTMLString: true,
+                duration: 6500,
+                position: 'top-right',
+            });
+        },
+        handleServerValidationErrors(errors = {}) {
+            const missing = {};
+            const labels = [];
+
+            Object.entries(errors || {}).forEach(([key, message]) => {
+                const messages = Array.isArray(message) ? message : [message];
+
+                if (['branch_id', 'contact_id', 'shipping_option', 'freight_option', 'freight_cost', 'currency', 'oce_status', 'oce_request_evidence'].includes(key)) {
+                    missing[key] = true;
+                }
+
+                if (key === 'products' || key.startsWith('products.')) {
+                    missing.products = true;
+                }
+
+                if (key.startsWith('shipments.')) {
+                    const parts = key.split('.');
+                    if (parts[1] !== undefined && parts[2] === 'promise_date') {
+                        missing[`shipment_date_${parts[1]}`] = true;
+                    }
+                    missing.shipments = true;
+                }
+
+                messages.forEach((text) => {
+                    if (text && !labels.includes(text)) {
+                        labels.push(text);
+                    }
+                });
+            });
+
+            this.missingFields = missing;
+
+            if (labels.length) {
+                this.notifyMissingFields(labels, 'Revisa el formulario');
+            }
+
+            this.scrollToFirstMissingField();
+        },
+        validateSaleForm() {
+            const missing = {};
+            const labels = [];
+            const mark = (key, label) => {
+                missing[key] = true;
+                if (!labels.includes(label)) {
+                    labels.push(label);
+                }
+            };
+
+            if (this.isSaleLike) {
+                if (!this.form.branch_id) mark('branch_id', 'Cliente');
+                if (!this.form.contact_id) mark('contact_id', 'Contacto');
+            }
+
+            if (!this.form.products.length) {
+                mark('products', 'Agrega al menos un producto');
+            } else {
+                if (this.form.type === 'venta' && this.form.products.some(product => product.price === '' || product.price === null || product.price === undefined || Number(product.price) < 0)) {
+                    mark('product_prices', 'Precio de todos los productos');
+                }
+                if (this.form.products.some(product => !(Number(product.quantity) > 0))) {
+                    mark('product_quantities', 'Cantidad de todos los productos');
+                }
+            }
+
+            if (this.isSaleLike) {
+                if (!this.form.shipping_option) mark('shipping_option', 'Opciones de envío');
+                if (!this.form.freight_option) mark('freight_option', 'Opción de flete');
+                if (!this.form.quote_id
+                    && this.form.freight_option !== 'El cliente manda la guia'
+                    && (this.form.freight_cost === '' || this.form.freight_cost === null || this.form.freight_cost === undefined)) {
+                    mark('freight_cost', 'Costo de flete');
+                }
+
+                if (this.form.shipping_option) {
+                    this.form.shipments.forEach((shipment, index) => {
+                        if (!shipment.promise_date) {
+                            mark(`shipment_date_${index}`, `Fecha tentativa de entrega (Parcialidad ${index + 1})`);
+                        }
+                    });
+
+                    if (this.form.products.length) {
+                        const uneven = this.form.products.some(product => this.getRemainingQuantity(product.id) !== 0);
+                        if (uneven) {
+                            mark('shipments', 'Asignar todas las cantidades en las parcialidades');
+                        }
+                    }
+                }
+            }
+
+            if (!this.form.currency) mark('currency', 'Moneda general');
+
+            if (this.form.type === 'venta' && !this.hasOceFile && !this.form.oce_status) {
+                mark('oce_status', 'Estatus de OCE');
+            }
+
+            const hasEvidence = (Array.isArray(this.form.oce_request_evidence) && this.form.oce_request_evidence.length > 0)
+                || (this.oceRequestEvidenceFiles?.length || 0) > 0;
+
+            if (this.form.type === 'venta'
+                && this.form.oce_status === 'EN ESPERA DE OC'
+                && this.requireOcRequestEvidence
+                && !hasEvidence) {
+                mark('oce_request_evidence', 'Evidencia fotográfica de solicitud de OC');
+            }
+
+            this.missingFields = missing;
+
+            if (labels.length) {
+                this.notifyMissingFields(labels);
+                this.scrollToFirstMissingField();
+                return false;
+            }
+
+            return true;
+        },
         store() {
             if (this.sampleAlreadyLinked) {
                 ElMessage.error('Este seguimiento de muestra ya tiene una Orden de Venta vinculada; no se puede crear otra.');
                 return;
             }
 
-            if (this.isSaleLike && this.form.shipping_option && this.form.products.length > 0) {
-                for (const product of this.form.products) {
-                    const remaining = this.getRemainingQuantity(product.id);
-                    if (remaining !== 0) {
-                        ElMessage.error(`Debe asignar la cantidad total para el producto "${product.name}". Faltan ${remaining} por asignar.`);
-                        return;
-                    }
-                }
-            }
-
-            if (this.form.type === 'venta' && !this.hasOceFile && !this.form.oce_status) {
-                ElMessage.error('Selecciona el estatus de OCE.');
+            if (!this.validateSaleForm()) {
                 return;
             }
 
@@ -808,14 +984,17 @@ export default {
                 this.form.oce_media = this.form.oce_media.map(f => f?.file || f);
             }
 
+            if (Array.isArray(this.form.oce_request_evidence)) {
+                this.form.oce_request_evidence = this.form.oce_request_evidence.map(f => f?.file || f);
+            }
+
             this.form.post(route("sales.store"), {
                 onSuccess: () => {
                     ElMessage.success('Órden creada correctamente');
                 },
                 onError: (errors) => {
                     console.error(errors);
-                    this.$refs.formContainer.scrollIntoView({ behavior: 'smooth' });
-                    ElMessage.error('Por favor, revisa los errores en el formulario.');
+                    this.handleServerValidationErrors(errors);
                 }
             });
         },
@@ -1361,3 +1540,31 @@ export default {
     }
 };
 </script>
+
+<style scoped>
+.sale-field-missing :deep(.el-input__wrapper),
+.sale-field-missing :deep(.el-select__wrapper),
+.sale-field-missing :deep(.el-textarea__inner),
+.sale-field-missing :deep(input),
+.sale-field-missing :deep(textarea),
+.sale-field-missing :deep(.el-input-number) {
+    border-color: #ef4444 !important;
+    box-shadow: 0 0 0 1px #ef4444 inset !important;
+}
+
+.sale-field-missing :deep(label),
+.sale-field-missing :deep(.el-select__placeholder) {
+    color: #dc2626 !important;
+}
+
+.sale-field-missing :deep(.border-dashed) {
+    border-color: #ef4444 !important;
+}
+
+.sale-field-missing-section {
+    border: 2px solid #ef4444;
+    border-radius: 0.75rem;
+    padding: 0.75rem;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12);
+}
+</style>

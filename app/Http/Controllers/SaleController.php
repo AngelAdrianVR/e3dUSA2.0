@@ -49,6 +49,8 @@ class SaleController extends Controller
         'production_testigo_folio',
         'shipment-evidence',
         'shipment-received-evidence',
+        'shipment-oc-wait-evidence',
+        'oce_request_evidence',
         'pre_invoice_review_evidence',
     ];
 
@@ -420,6 +422,8 @@ class SaleController extends Controller
             'products.*.low_price_reason' => 'nullable|string', // AGREGADO
             'oce_media' => 'nullable|array|max:3',
             'oce_media.*' => 'file|mimes:jpg,jpeg,png,pdf,doc,docx,xml,txt,webp|max:10000',
+            'oce_request_evidence' => 'nullable|array|max:3',
+            'oce_request_evidence.*' => 'file|mimes:jpg,jpeg,png,webp|max:5120',
         ];
 
         // --- 2. AÑADIR REGLAS CONDICIONALES PARA 'VENTA' ---
@@ -452,8 +456,16 @@ class SaleController extends Controller
                 ? ['required', Rule::in($oceStatuses)]
                 : ['nullable', Rule::in($oceStatuses)];
 
+            if ($isVentaType && Setting::getBool(Setting::REQUIRE_OCE_REQUEST_EVIDENCE, true)) {
+                $rules['oce_request_evidence'] = [
+                    Rule::requiredIf(fn () => $request->input('oce_status') === 'EN ESPERA DE OC'),
+                    'array',
+                    'max:3',
+                ];
+            }
+
             $rules['shipments'] = ['required', 'array', 'min:1'];
-            $rules['shipments.*.promise_date'] = ['nullable', 'date'];
+            $rules['shipments.*.promise_date'] = ['required', 'date'];
             $rules['shipments.*.shipping_company'] = ['nullable', 'string', 'max:255'];
             $rules['shipments.*.tracking_guide'] = ['nullable', 'string', 'max:255'];
             $rules['shipments.*.acknowledgement_file'] = ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf,doc,docx,xml,txt,webp|max:10000'];
@@ -615,6 +627,13 @@ class SaleController extends Controller
                 $sale->addMultipleMediaFromRequest(['oce_media'])->each(function ($fileAdder) {
                     $fileAdder->withCustomProperties($this->uploaderProperties())
                         ->toMediaCollection('oce_media');
+                });
+            }
+
+            if ($request->hasFile('oce_request_evidence')) {
+                $sale->addMultipleMediaFromRequest(['oce_request_evidence'])->each(function ($fileAdder) {
+                    $fileAdder->withCustomProperties($this->uploaderProperties())
+                        ->toMediaCollection('oce_request_evidence');
                 });
             }
 
@@ -957,6 +976,8 @@ class SaleController extends Controller
             'products.*.low_price_reason' => 'nullable|string', // AGREGADO
             'oce_media' => 'nullable|array|max:3',
             'oce_media.*' => 'file|mimes:jpg,jpeg,png,pdf,doc,docx,xml,txt,webp|max:10000',
+            'oce_request_evidence' => 'nullable|array|max:3',
+            'oce_request_evidence.*' => 'file|mimes:jpg,jpeg,png,webp|max:5120',
         ];
 
         // --- 2. AÑADIR REGLAS CONDICIONALES PARA 'VENTA' ---
@@ -982,10 +1003,21 @@ class SaleController extends Controller
                 ? ['required', Rule::in($oceStatuses)]
                 : ['nullable', Rule::in($oceStatuses)];
 
+            if ($isVentaType && Setting::getBool(Setting::REQUIRE_OCE_REQUEST_EVIDENCE, true)) {
+                $hasExistingRequestEvidence = $sale->getMedia('oce_request_evidence')->isNotEmpty()
+                    || !empty($request->file('oce_request_evidence'));
+
+                $rules['oce_request_evidence'] = [
+                    Rule::requiredIf(fn () => $request->input('oce_status') === 'EN ESPERA DE OC' && !$hasExistingRequestEvidence),
+                    'array',
+                    'max:3',
+                ];
+            }
+
             // Reglas para envíos
             $rules['shipments'] = ['required', 'array', 'min:1'];
             $rules['shipments.*.id'] = ['nullable', 'exists:shipments,id']; // Para identificar envíos existentes
-            $rules['shipments.*.promise_date'] = ['nullable', 'date'];
+            $rules['shipments.*.promise_date'] = ['required', 'date'];
             $rules['shipments.*.shipping_company'] = ['nullable', 'string', 'max:255'];
             $rules['shipments.*.tracking_guide'] = ['nullable', 'string', 'max:255'];
             $rules['shipments.*.acknowledgement_file'] = ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf,doc,docx,xml,txt,webp|max:10000'];
@@ -1138,6 +1170,10 @@ class SaleController extends Controller
                 $this->applyMuestraStockForSale($sale);
             }
 
+            $sale->unsetRelation('productions');
+            $sale->unsetRelation('saleProducts');
+            $sale->registerShippingEntries();
+
             // --- 7. RE-APLICAR LÓGICA DE INVENTARIO (COMO EN EL STORE) ---
             // Las órdenes de muestra/regalo no mueven inventario ni generan producción.
             // El servicio vuelve a calcular los faltantes (adeudos) de la orden.
@@ -1150,6 +1186,13 @@ class SaleController extends Controller
                 $sale->addMultipleMediaFromRequest(['oce_media'])->each(function ($fileAdder) {
                     $fileAdder->withCustomProperties($this->uploaderProperties())
                         ->toMediaCollection('oce_media');
+                });
+            }
+
+            if ($request->hasFile('oce_request_evidence')) {
+                $sale->addMultipleMediaFromRequest(['oce_request_evidence'])->each(function ($fileAdder) {
+                    $fileAdder->withCustomProperties($this->uploaderProperties())
+                        ->toMediaCollection('oce_request_evidence');
                 });
             }
 
@@ -2053,6 +2096,9 @@ class SaleController extends Controller
         });
 
         $this->recordAuthorizationAudit($sale, $oldValues, $this->authorizationSnapshot($sale, $fields));
+
+        $sale->loadMissing(['productions', 'saleProducts']);
+        $sale->registerShippingEntries();
 
         $sale->load(['user', 'quote.user']);
 

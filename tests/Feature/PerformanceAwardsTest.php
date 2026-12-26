@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\EmployeePerformanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -268,6 +269,24 @@ class PerformanceAwardsTest extends TestCase
         $this->actingAs($owner)
             ->get(route('users.show', $other))
             ->assertForbidden();
+    }
+
+    public function test_users_with_profile_permission_can_view_other_profiles(): void
+    {
+        $viewer = User::factory()->create();
+        $other = User::factory()->create();
+
+        $permission = Permission::findOrCreate('Ver perfiles de personal', 'web');
+        $viewer->givePermissionTo($permission);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->actingAs($viewer)
+            ->get(route('users.show', $other))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('User/Show')
+                ->where('canManage', false)
+            );
     }
 
     public function test_regular_users_cannot_open_someone_elses_settlement(): void

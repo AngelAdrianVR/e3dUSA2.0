@@ -14,6 +14,35 @@
 
             <div class="bg-white dark:bg-slate-900 shadow-sm rounded-lg border border-gray-200 dark:border-slate-700 p-5 space-y-4">
                 <h3 class="text-sm font-bold text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-slate-700 pb-2">
+                    Órdenes de venta
+                </h3>
+
+                <div class="rounded-lg border border-gray-200 dark:border-slate-700 p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                    <div class="flex-1">
+                        <p class="font-semibold text-gray-800 dark:text-gray-100">Exigir evidencia fotográfica de solicitud de OC</p>
+                        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                            Al crear o editar una orden de venta con estatus "EN ESPERA DE OC", será obligatorio adjuntar
+                            una fotografía o captura que respalde la solicitud de la orden de compra al cliente.
+                        </p>
+                        <p class="text-xs text-gray-400 dark:text-gray-500 mt-2">
+                            Al desactivarla, la evidencia fotográfica será opcional.
+                        </p>
+                    </div>
+                    <div class="flex items-center gap-2 sm:pt-1">
+                        <el-switch
+                            :model-value="settings?.require_oce_request_evidence !== false"
+                            :disabled="processing"
+                            active-text="Activo"
+                            inactive-text="Inactivo"
+                            inline-prompt
+                            @change="updateSetting('require_oce_request_evidence', $event)"
+                        />
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 shadow-sm rounded-lg border border-gray-200 dark:border-slate-700 p-5 space-y-4">
+                <h3 class="text-sm font-bold text-gray-700 dark:text-gray-300 border-b border-gray-200 dark:border-slate-700 pb-2">
                     Clientes y contactos
                 </h3>
 

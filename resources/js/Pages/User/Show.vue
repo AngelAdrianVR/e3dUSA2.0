@@ -28,6 +28,10 @@
                                 @click="openSettlement">
                                 <i class="fa-solid fa-file-invoice-dollar mr-2"></i>Finiquito
                             </el-dropdown-item>
+                            <el-dropdown-item v-if="user.employee_detail"
+                                @click="openVacationFormat">
+                                <i class="fa-solid fa-umbrella-beach mr-2"></i>Formato de vacaciones
+                            </el-dropdown-item>
                             <el-dropdown-item v-if="hasPermission('Crear personal')"
                                 @click="$inertia.get(route('users.create'))" divided>
                                 <i class="fa-solid fa-plus mr-2"></i>Crear nuevo
@@ -731,6 +735,10 @@ const submitVacationLog = () => {
 
 const openSettlement = () => {
     window.open(route('users.settlement', props.user), '_blank');
+};
+
+const openVacationFormat = () => {
+    window.open(route('users.vacation-format', props.user), '_blank');
 };
 
 const submitTermination = () => {

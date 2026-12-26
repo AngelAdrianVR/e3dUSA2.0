@@ -278,8 +278,28 @@
 }
 
 /* tooltip fondo negro */
-.el-tooltip__popper {
+.el-tooltip__popper,
+.el-popper.is-dark {
   background-color: #000 !important;
   color: #fff !important; /* texto blanco para contraste */
   border: none !important;
+}
+
+.el-tooltip__popper .el-tooltip__arrow,
+.el-popper.is-dark > .el-popper__arrow::before {
+  background-color: #000 !important;
+  border-color: #000 !important;
+}
+
+.product-tooltip-popper {
+  color: #fff !important;
+}
+
+.product-tooltip-popper .product-tooltip-name,
+.product-tooltip-popper .product-tooltip-qty {
+  color: #fff !important;
+}
+
+.product-tooltip-popper .product-tooltip-code {
+  color: #d1d5db !important;
 }
