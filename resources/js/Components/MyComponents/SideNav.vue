@@ -566,7 +566,13 @@ export default {
                             label: 'Envíos',
                             route: 'shipments.index',
                             show: this.$page.props.auth.user.permissions.includes('Ver envios'),
-                            active: route().current('shipments.*'),
+                            active: route().current('shipments.index') || route().current('shipments.show'),
+                        },
+                        {
+                            label: 'Embarques',
+                            route: 'shipments.embarques',
+                            show: true,
+                            active: route().current('shipments.embarques') || route().current('shipments.embarques.*'),
                         },
                         {
                             label: 'Tarifas',
@@ -577,8 +583,7 @@ export default {
                         },
                     ],
                     dropdown: true,
-                    show: this.$page.props.auth.user.permissions.includes('Ver envios')
-                        || this.$page.props.auth.user.permissions?.includes('Ver tarifas')
+                    show: true
                 },
                 {
                     label: 'Recursos Humanos',

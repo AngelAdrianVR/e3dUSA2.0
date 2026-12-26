@@ -74,6 +74,20 @@ class SettingsPageTest extends TestCase
         $this->assertFalse(Setting::getBool(Setting::PERFORMANCE_FEATURES_ENABLED, true));
     }
 
+    public function test_oce_request_evidence_setting_can_be_toggled(): void
+    {
+        $user = User::factory()->create();
+        $user->givePermissionTo('Ver configuraciones');
+
+        $this->assertTrue(Setting::getBool(Setting::REQUIRE_OCE_REQUEST_EVIDENCE, true));
+
+        $this->actingAs($user)
+            ->put(route('settings.update', Setting::REQUIRE_OCE_REQUEST_EVIDENCE), ['value' => 0])
+            ->assertSessionHasNoErrors();
+
+        $this->assertFalse(Setting::getBool(Setting::REQUIRE_OCE_REQUEST_EVIDENCE, true));
+    }
+
     public function test_unknown_setting_key_is_rejected(): void
     {
         $user = User::factory()->create();

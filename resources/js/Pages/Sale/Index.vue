@@ -348,7 +348,7 @@
                                                         <span class="text-gray-800 dark:text-gray-200 font-mono text-right">{{ shipment.tracking_guide || '-' }}</span>
                                                     </li>
                                                     <li class="flex justify-between gap-2">
-                                                        <span class="text-gray-500 dark:text-gray-400 font-semibold">Fecha promesa:</span>
+                                                        <span class="text-gray-500 dark:text-gray-400 font-semibold">Fecha tentativa de entrega:</span>
                                                         <span class="text-gray-800 dark:text-gray-200 text-right">{{ formatShortDate(shipment.promise_date || scope.row.promise_date) }}</span>
                                                     </li>
                                                 </ul>
@@ -468,7 +468,7 @@
             <template #content>
                 <form @submit.prevent="submitGuide" class="space-y-7 min-h-[300px] overflow-y-auto">
                     <div>
-                        <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Fecha promesa de embarque</label>
+                        <label class="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Fecha tentativa de entrega</label>
                         <el-date-picker
                             v-model="guideForm.promise_date"
                             type="date"

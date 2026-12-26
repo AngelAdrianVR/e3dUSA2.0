@@ -7,9 +7,13 @@ use App\Models\Shipment;
 use App\Models\SaleProduct;
 use App\Models\SampleTracking;
 use App\Models\ShipmentProduct;
+use App\Models\ShipmentShippingEvent;
+use App\Models\User;
+use App\Services\ShippingBoardService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Carbon\Carbon;
 
@@ -52,11 +56,131 @@ class ShipmentController extends Controller
 
         // Renderiza la vista de Inertia, pasando los datos y los filtros actuales
         return Inertia::render('Shipment/Index', [
+            'tab' => 'envios',
             'sales' => $salesWithShipments,
+            'embarques' => null,
             'filters' => [
                 'status' => $statusFilter,
                 'partials' => $partialsFilter,
             ]
+        ]);
+    }
+
+    public function embarques(Request $request, ShippingBoardService $board)
+    {
+        $pending = $board->pendingShipments();
+        $history = $board->sentShipments();
+
+        // El usuario de soporte (id 1) y los usuarios inactivos no participan en
+        // las estadísticas, el ranking ni el filtro de vendedores.
+        $excludedSellerIds = User::query()
+            ->where(fn ($query) => $query->where('id', 1)->orWhere('is_active', false))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $eligiblePending = $pending
+            ->reject(fn ($item) => in_array((int) ($item['seller_id'] ?? 0), $excludedSellerIds, true))
+            ->values();
+
+        $eligibleHistory = $history
+            ->reject(fn ($item) => in_array((int) ($item['seller_id'] ?? 0), $excludedSellerIds, true))
+            ->values();
+
+        // Un solo filtro de vendedor controla las dos columnas (registros y estadísticas).
+        $defaultSellerId = $request->user()?->id;
+        $pendingSellerId = $request->has('seller_id')
+            ? $request->input('seller_id')
+            : $defaultSellerId;
+        if ($pendingSellerId === null || $pendingSellerId === '') {
+            $pendingSellerId = 'all';
+        }
+        if ($pendingSellerId !== 'all' && is_numeric($pendingSellerId)) {
+            $pendingSellerId = (int) $pendingSellerId;
+        }
+        if ($pendingSellerId !== 'all' && in_array((int) $pendingSellerId, $excludedSellerIds, true)) {
+            $pendingSellerId = 'all';
+        }
+
+        $pendingFilters = [
+            'search' => (string) $request->input('search', ''),
+            'seller_id' => $pendingSellerId,
+            'semaforo' => $request->input('semaforo', 'todos'),
+            'committed' => $request->input('committed', 'todos'),
+            'oc_wait' => $request->boolean('oc_wait'),
+        ];
+
+        $historyFilters = [
+            'search' => (string) $request->input('history_search', ''),
+            'seller_id' => $pendingSellerId === 'all' ? null : $pendingSellerId,
+            'compliance' => $request->input('history_compliance', 'todos'),
+            'from' => $request->input('history_from'),
+            'to' => $request->input('history_to'),
+        ];
+
+        $filteredPending = $board->filterPending($pending, $pendingFilters);
+        $filteredHistory = $board->filterHistory($history, $historyFilters);
+
+        $statsPending = $eligiblePending;
+        $statsHistory = $eligibleHistory;
+        if ($pendingSellerId !== 'all') {
+            $statsPending = $eligiblePending
+                ->filter(fn ($item) => (string) ($item['seller_id'] ?? '') === (string) $pendingSellerId)
+                ->values();
+            $statsHistory = $eligibleHistory
+                ->filter(fn ($item) => (string) ($item['seller_id'] ?? '') === (string) $pendingSellerId)
+                ->values();
+        }
+
+        $indicators = $board->indicators($statsPending, $statsHistory);
+        $delayRanking = $board->sellerDelayRanking($eligiblePending, $eligibleHistory);
+
+        $sellers = $eligiblePending->concat($eligibleHistory)
+            ->map(fn ($item) => [
+                'id' => $item['seller_id'],
+                'name' => $item['seller_name'],
+            ])
+            ->filter(fn ($seller) => $seller['id'])
+            ->unique('id')
+            ->sortBy('name')
+            ->values()
+            ->all();
+
+        // Conserva la opción del usuario logueado aunque aún no tenga envíos.
+        $currentUser = $request->user();
+        if ($currentUser
+            && !in_array((int) $currentUser->id, $excludedSellerIds, true)
+            && !collect($sellers)->contains(fn ($seller) => (int) $seller['id'] === (int) $currentUser->id)) {
+            $sellers[] = ['id' => $currentUser->id, 'name' => $currentUser->name];
+            usort($sellers, fn ($a, $b) => strcmp($a['name'], $b['name']));
+        }
+
+        $user = $request->user();
+        $canSend = $this->userHasPermission($user, 'Marcar parcialidades como enviadas');
+        $canManage = $canSend
+            || $this->userHasPermission($user, 'Editar información de envío')
+            || $this->userHasPermission($user, 'Editar ordenes de venta');
+
+        return Inertia::render('Shipment/Index', [
+            'tab' => 'embarques',
+            'sales' => null,
+            'filters' => [
+                'status' => 'Todos',
+                'partials' => 'Todas',
+            ],
+            'embarques' => [
+                'pending' => $board->paginate($filteredPending, (int) $request->input('page', 1), 15),
+                'history' => $board->paginate($filteredHistory, (int) $request->input('history_page', 1), 15),
+                'indicators' => $indicators,
+                'delay_ranking_by_seller' => $delayRanking,
+                'sellers' => $sellers,
+                'filters' => $pendingFilters,
+                'history_filters' => $historyFilters,
+                'permissions' => [
+                    'send' => $canSend,
+                    'manage' => $canManage,
+                ],
+            ],
         ]);
     }
 
@@ -148,7 +272,9 @@ class ShipmentController extends Controller
                 }
 
                 // Actualizar estatus de la venta
+                $sale->loadMissing(['productions', 'saleProducts']);
                 $sale->updateStatus();
+                $sale->registerShippingEntries();
             });
 
             return back()->with('success', 'Nueva parcialidad agregada y productos redistribuidos exitosamente.');
@@ -204,50 +330,259 @@ class ShipmentController extends Controller
             'sent_at' => 'required|date',
         ]);
 
-        // Se envuelve la lógica en una transacción para asegurar la integridad de los datos.
-        DB::transaction(function () use ($request, $shipment) {
-            
-            // 1. Actualiza los campos del envío con la nueva información
-            $shipment->update([
+        if ($shipment->sale && trim((string) $shipment->sale->status) !== 'Preparando Envío') {
+            return back()->withErrors([
+                'message' => 'El envío solo puede marcarse como enviado cuando la orden está en estado Preparando Envío.',
+            ]);
+        }
+
+        $this->markShipmentAsSent($shipment, [
+            'sent_at' => Carbon::parse($request->sent_at),
+            'notes' => $request->notes,
+            'sent_by' => $request->sent_by,
+            'sent_registered_by' => $request->user()?->name,
+        ]);
+
+        return redirect()->back()->with('success', 'El envío ha sido marcado como "Enviado" correctamente.');
+    }
+
+    public function sendFromEmbarques(Request $request, Shipment $shipment)
+    {
+        $user = $request->user();
+        abort_unless(
+            $this->userHasPermission($user, 'Marcar parcialidades como enviadas'),
+            403,
+            'No tienes permiso para confirmar salidas de embarques.'
+        );
+
+        if ($shipment->status === 'Enviado') {
+            return back()->withErrors(['message' => 'Este envío ya fue marcado como enviado.']);
+        }
+
+        $validated = $request->validate([
+            'sent_at' => ['nullable', 'date'],
+            'sent_by' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $sentAt = !empty($validated['sent_at']) ? Carbon::parse($validated['sent_at']) : now();
+
+        $this->markShipmentAsSent($shipment, [
+            'sent_at' => $sentAt,
+            'notes' => $validated['notes'] ?? $shipment->notes,
+            'sent_by' => $validated['sent_by'] ?? $user->name,
+            'sent_registered_by' => $user->name,
+        ]);
+
+        return back()->with('success', 'Salida física confirmada. El paquete se movió al histórico de embarques.');
+    }
+
+    private function markShipmentAsSent(Shipment $shipment, array $data): void
+    {
+        DB::transaction(function () use ($shipment, $data) {
+            $sentAt = isset($data['sent_at']) ? Carbon::parse($data['sent_at']) : now();
+            $registeredBy = $data['sent_registered_by'] ?? optional(auth()->user())->name;
+
+            $updates = [
                 'status' => 'Enviado',
-                'sent_at' => Carbon::parse($request->sent_at),
-                'notes' => $request->notes,
-                'sent_by' => $request->sent_by,
+                'sent_at' => $sentAt,
+                'notes' => $data['notes'] ?? $shipment->notes,
+                'sent_by' => $data['sent_by'] ?? $shipment->sent_by,
+                'sent_registered_by' => $registeredBy,
+            ];
+
+            if ($shipment->oc_wait_started_at && !$shipment->oc_wait_ended_at) {
+                $updates['oc_wait_ended_at'] = $sentAt;
+                $updates['oc_wait_ended_by'] = $registeredBy;
+            }
+
+            $shipment->update($updates);
+
+            ShipmentShippingEvent::create([
+                'shipment_id' => $shipment->id,
+                'type' => 'salida',
+                'event_at' => $sentAt,
+                'user_id' => auth()->id(),
+                'user_name' => $registeredBy ?? $data['sent_by'] ?? null,
+                'description' => 'Salida física confirmada desde embarques.',
             ]);
 
-            // 2. Limpieza: eliminamos las líneas de la parcialidad con cantidad cero.
-            // Marcar el envío como "Enviado" no descuenta inventario ni genera movimientos
-            // de stock; el descuento ya se realizó al crear la orden.
             foreach ($shipment->shipmentProducts as $shipmentProduct) {
                 if ($shipmentProduct->quantity <= 0) {
                     $shipmentProduct->delete();
                 }
             }
 
-            // 3. Limpieza: si la parcialidad se quedó sin NINGÚN producto, la eliminamos.
+            $sale = $shipment->sale;
+
             if ($shipment->shipmentProducts()->count() === 0) {
                 $shipment->delete();
             }
-            
-            // 4. Actualiza el estatus general de la venta.
-            $shipment->sale->updateStatus();
 
-            // 5. Órdenes de muestra/regalo: cuando TODOS sus envíos quedan en "Enviado", el
-            // seguimiento de muestra del que proviene la orden se marca como "Completado".
-            $sale = $shipment->sale;
-            if ($sale && $sale->type === 'muestra'
-                && $sale->shipments()->where('status', 'Enviado')->exists()
-                && !$sale->shipments()->where('status', '!=', 'Enviado')->exists()) {
-                SampleTracking::where('sale_id', $sale->id)
-                    ->where('status', '!=', 'Completado')
-                    ->update([
-                        'status' => 'Completado',
-                        'completed_at' => now(),
-                    ]);
+            if ($sale) {
+                $sale->load('shipments');
+                $sale->updateStatus();
+
+                if ($sale->type === 'muestra'
+                    && $sale->shipments()->where('status', 'Enviado')->exists()
+                    && !$sale->shipments()->where('status', '!=', 'Enviado')->exists()) {
+                    SampleTracking::where('sale_id', $sale->id)
+                        ->where('status', '!=', 'Completado')
+                        ->update([
+                            'status' => 'Completado',
+                            'completed_at' => now(),
+                        ]);
+                }
             }
         });
+    }
 
-        return redirect()->back()->with('success', 'El envío ha sido marcado como "Enviado" correctamente.');
+    public function startOcWait(Request $request, Shipment $shipment)
+    {
+        $this->ensureCanManageEmbarques($request);
+
+        if ($shipment->status === 'Enviado') {
+            return back()->withErrors(['message' => 'Un envío ya enviado no puede quedar en espera de OC.']);
+        }
+
+        if ($shipment->isWaitingOc()) {
+            return back()->withErrors(['message' => 'El envío ya se encuentra en espera de OC.']);
+        }
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:1000'],
+            'evidence_files' => ['nullable', 'array', 'max:3'],
+            'evidence_files.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+        ]);
+
+        DB::transaction(function () use ($request, $shipment, $validated) {
+            $now = now();
+            $userName = $request->user()?->name;
+
+            $shipment->update([
+                'oc_wait_started_at' => $now,
+                'oc_wait_ended_at' => null,
+                'oc_wait_reason' => $validated['reason'],
+                'oc_wait_started_by' => $userName,
+                'oc_wait_ended_by' => null,
+            ]);
+
+            if ($request->hasFile('evidence_files')) {
+                $properties = [
+                    'uploaded_by_id' => $request->user()?->id,
+                    'uploaded_by_name' => $userName,
+                ];
+
+                foreach ($request->file('evidence_files') as $file) {
+                    $shipment->addMedia($file)
+                        ->withCustomProperties($properties)
+                        ->toMediaCollection('shipment-oc-wait-evidence');
+                }
+            }
+
+            ShipmentShippingEvent::create([
+                'shipment_id' => $shipment->id,
+                'type' => 'espera_oc_inicio',
+                'event_at' => $now,
+                'user_id' => $request->user()?->id,
+                'user_name' => $userName,
+                'description' => 'En espera de OC: ' . $validated['reason'],
+            ]);
+        });
+
+        return back()->with('success', 'El paquete quedó identificado como "En espera de OC".');
+    }
+
+    public function endOcWait(Request $request, Shipment $shipment)
+    {
+        $this->ensureCanManageEmbarques($request);
+
+        if (!$shipment->isWaitingOc()) {
+            return back()->withErrors(['message' => 'El envío no se encuentra en espera de OC.']);
+        }
+
+        $now = now();
+        $userName = $request->user()?->name;
+
+        DB::transaction(function () use ($request, $shipment, $now, $userName) {
+            $shipment->update([
+                'oc_wait_ended_at' => $now,
+                'oc_wait_ended_by' => $userName,
+            ]);
+
+            ShipmentShippingEvent::create([
+                'shipment_id' => $shipment->id,
+                'type' => 'espera_oc_fin',
+                'event_at' => $now,
+                'user_id' => $request->user()?->id,
+                'user_name' => $userName,
+                'description' => 'OC recibida; se reanuda el seguimiento comercial.',
+            ]);
+        });
+
+        return back()->with('success', 'OC recibida. Se reanuda el seguimiento comercial del paquete.');
+    }
+
+    public function updatePromiseDate(Request $request, Shipment $shipment)
+    {
+        $this->ensureCanManageEmbarques($request);
+
+        $validated = $request->validate([
+            'promise_date' => ['required', 'date'],
+        ]);
+
+        $newDate = Carbon::parse($validated['promise_date'])->toDateString();
+        $previousDate = $shipment->promise_date
+            ? Carbon::parse($shipment->promise_date)->toDateString()
+            : null;
+
+        if ($previousDate === $newDate) {
+            return back()->with('success', 'La fecha tentativa de entrega no cambió.');
+        }
+
+        $shipment->update(['promise_date' => $newDate]);
+
+        $sale = $shipment->sale;
+        if ($sale) {
+            $firstShipment = $sale->shipments()->orderBy('id')->first();
+            if ($firstShipment && (int) $firstShipment->id === (int) $shipment->id) {
+                $sale->update(['promise_date' => $newDate]);
+            }
+        }
+
+        ShipmentShippingEvent::create([
+            'shipment_id' => $shipment->id,
+            'type' => 'fecha_tentativa',
+            'event_at' => now(),
+            'user_id' => $request->user()?->id,
+            'user_name' => $request->user()?->name,
+            'description' => "Fecha tentativa de entrega actualizada de {$previousDate} a {$newDate}.",
+            'metadata' => [
+                'previous_date' => $previousDate,
+                'new_date' => $newDate,
+            ],
+        ]);
+
+        return back()->with('success', 'Fecha tentativa de entrega actualizada; el cambio quedó en el histórico.');
+    }
+
+    private function ensureCanManageEmbarques(Request $request): void
+    {
+        $user = $request->user();
+        $allowed = $this->userHasPermission($user, 'Editar información de envío')
+            || $this->userHasPermission($user, 'Marcar parcialidades como enviadas')
+            || $this->userHasPermission($user, 'Editar ordenes de venta');
+
+        abort_unless($allowed, 403, 'No tienes permiso para gestionar embarques.');
+    }
+
+    private function userHasPermission($user, string $permission): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return $user->getAllPermissions()->pluck('name')->contains($permission);
     }
 
     public function destroy(Shipment $shipment)

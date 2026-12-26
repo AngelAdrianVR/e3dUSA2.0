@@ -69,13 +69,17 @@
                 </el-popconfirm>
 
                 <!-- Botón Marcar como Enviado -->
-                <button v-if="!isShipped && $page.props.auth.user.permissions.includes('Marcar parcialidades como enviadas')"
-                    @click="$emit('open-confirmation', shipment)"
-                    :disabled="!isReady && false"
-                    class="px-3 py-1 bg-green-600 text-white rounded-md text-sm hover:bg-green-700 transition-colors duration-200 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
-                    <i class="fa-solid fa-truck-fast"></i>
-                    Marcar como Enviado
-                </button>
+                <el-tooltip :disabled="shippingReady" content="Solo se puede marcar como enviado cuando la orden está en estado Preparando Envío." placement="top">
+                    <span>
+                        <button v-if="!isShipped && $page.props.auth.user.permissions.includes('Marcar parcialidades como enviadas')"
+                            @click="$emit('open-confirmation', shipment)"
+                            :disabled="!shippingReady"
+                            class="px-3 py-1 bg-green-600 text-white rounded-md text-sm hover:bg-green-700 transition-colors duration-200 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-green-600">
+                            <i class="fa-solid fa-truck-fast"></i>
+                            Marcar como Enviado
+                        </button>
+                    </span>
+                </el-tooltip>
                 
                 <el-tag v-if="!isShipped" :type="getStatusTagType(shipment.status)">{{ shipment.status }}</el-tag>
                 
@@ -91,7 +95,7 @@
             <!-- Sección Izquierda: Datos del Envío -->
             <div class="grid grid-cols-2 gap-4 text-sm bg-gray-50 dark:bg-slate-700/30 p-4 rounded-lg border dark:border-gray-600">
                 <div class="col-span-2 sm:col-span-1">
-                    <p class="font-semibold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider mb-1">Fecha Promesa</p>
+                    <p class="font-semibold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider mb-1">Fecha tentativa de entrega</p>
                     <span class="font-medium text-gray-800 dark:text-gray-200">{{ formatDate(shipment.promise_date) || 'N/A' }}</span>
                 </div>
                 
@@ -221,6 +225,10 @@ export default {
         isReady: {
             type: Boolean,
             required: true
+        },
+        shippingReady: {
+            type: Boolean,
+            default: false
         }
     },
     emits: ['open-label', 'open-confirmation', 'open-guide', 'open-evidence', 'delete-media', 'open-edit-date', 'open-edit-notes'],

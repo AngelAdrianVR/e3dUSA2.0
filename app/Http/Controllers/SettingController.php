@@ -17,6 +17,7 @@ class SettingController extends Controller
         Setting::ALLOW_MULTIPLE_INVOICE_FILES => true,
         Setting::AI_ASSISTANT_ENABLED => true,
         Setting::PERFORMANCE_FEATURES_ENABLED => true,
+        Setting::REQUIRE_OCE_REQUEST_EVIDENCE => true,
     ];
 
     /**

@@ -392,6 +392,12 @@ Route::post('shipments/{shipment}/evidence', [ShipmentController::class, 'storeE
 Route::put('shipments/products/{shipmentProduct}/quantity', [ShipmentController::class, 'updateProductQuantity'])->middleware('auth')->name('shipments.update-product-quantity');
 Route::put('shipments/{shipment}/date', [ShipmentController::class, 'updateDate'])->name('shipments.update-date');
 Route::put('shipments/{shipment}/notes', [ShipmentController::class, 'updateNotes'])->name('shipments.update-notes');
+// Control integrado de antigüedad y salida de embarques (vista sin permisos)
+Route::get('embarques', [ShipmentController::class, 'embarques'])->middleware('auth')->name('shipments.embarques');
+Route::post('embarques/{shipment}/send', [ShipmentController::class, 'sendFromEmbarques'])->middleware('auth')->name('shipments.embarques.send');
+Route::post('embarques/{shipment}/oc-wait/start', [ShipmentController::class, 'startOcWait'])->middleware('auth')->name('shipments.embarques.oc-wait.start');
+Route::post('embarques/{shipment}/oc-wait/end', [ShipmentController::class, 'endOcWait'])->middleware('auth')->name('shipments.embarques.oc-wait.end');
+Route::put('embarques/{shipment}/promise-date', [ShipmentController::class, 'updatePromiseDate'])->middleware('auth')->name('shipments.embarques.promise-date');
 // ------- (Rutas de tarifas de envío / fichas de especificaciones de caja)  ---------
 Route::resource('shipping-rates', ShippingRateController::class)
     ->only(['index', 'store', 'update', 'destroy'])
@@ -753,3 +759,20 @@ Route::get('/migrar-autorizaciones', function () {
 
     return response(Artisan::output(), 200)->header('Content-Type', 'text/plain');
 })->middleware('auth')->name('audits.migrate-authorizations');
+
+// Cierra los envíos pendientes de órdenes anteriores al corte para que no
+// aparezcan en el tablero de embarques ni cuenten en sus estadísticas.
+//   /cerrar-embarques-antiguos                  -> ejecuta el cierre
+//   /cerrar-embarques-antiguos?dry_run=1        -> solo cuenta los envíos afectados
+//   /cerrar-embarques-antiguos?cutoff=2026-03-01 -> cambia la fecha de corte
+// Solo puede ejecutarlo el usuario con id 1 (debe haber iniciado sesión).
+Route::get('/cerrar-embarques-antiguos', function () {
+    abort_unless(auth()->check() && auth()->id() === 1, 403);
+
+    Artisan::call('embarques:close-legacy', [
+        '--dry-run' => request()->boolean('dry_run'),
+        '--cutoff' => request()->query('cutoff', '2026-03-01'),
+    ]);
+
+    return response(Artisan::output(), 200)->header('Content-Type', 'text/plain');
+})->middleware('auth')->name('embarques.close-legacy');

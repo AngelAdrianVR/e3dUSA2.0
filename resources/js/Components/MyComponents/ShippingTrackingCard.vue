@@ -28,7 +28,7 @@
                     </div>
                 </li>
                 <li class="flex justify-between">
-                    <span class="font-semibold text-gray-600 dark:text-gray-400">Fecha promesa de embarque:</span>
+                    <span class="font-semibold text-gray-600 dark:text-gray-400">Fecha tentativa de entrega:</span>
                     <span>{{ formatDateOnly(shipment.promise_date) }}</span>
                 </li>
             </ul>

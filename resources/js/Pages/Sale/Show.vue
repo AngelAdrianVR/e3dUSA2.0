@@ -304,7 +304,7 @@
                         </li>
                         <li class="flex justify-between">
                             <span class="font-semibold text-red-600 dark:text-red-400">
-                                Fecha promesa de embarque:
+                                Fecha tentativa de entrega:
                             </span>
                             <span>
                                 {{ formatDateOnly(sale.promise_date) }}
@@ -349,6 +349,15 @@
                     <div v-if="oceMediaFiles.length" class="grid grid-cols-2 gap-3">
                         <FileView v-for="file in oceMediaFiles" :key="file.id" :file="file" :deletable="true"
                             @delete-file="deleteFile($event)" />
+                    </div>
+
+                    <div v-if="oceRequestEvidenceFiles.length" class="mt-4">
+                        <p class="text-xs font-bold uppercase tracking-wide text-gray-500 mb-2">
+                            <i class="fa-solid fa-camera mr-1"></i> Evidencia de solicitud de OC
+                        </p>
+                        <div class="grid grid-cols-2 gap-3">
+                            <FileView v-for="file in oceRequestEvidenceFiles" :key="file.id" :file="file" :deletable="false" />
+                        </div>
                     </div>
                     <p v-else class="text-sm text-gray-500 dark:text-gray-400">
                         <template v-if="canUploadOce">
@@ -1821,6 +1830,9 @@ export default {
         },
         oceMediaFiles() {
             return (this.sale.media || []).filter(m => m.collection_name === 'oce_media');
+        },
+        oceRequestEvidenceFiles() {
+            return (this.sale.media || []).filter(m => m.collection_name === 'oce_request_evidence');
         },
         invoiceDocuments() {
             return this.sale?.invoice_documents || [];

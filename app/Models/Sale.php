@@ -640,6 +640,102 @@ class Sale extends Model implements HasMedia, Auditable
             $this->status = $newStatus;
             $this->save();
         }
+
+        $this->registerShippingEntries();
+    }
+
+    /**
+     * Indica si la produccion de la orden ya fue marcada como finalizada.
+     */
+    public function hasFinishedProduction(): bool
+    {
+        $productions = $this->relationLoaded('productions')
+            ? $this->productions
+            : $this->productions()->get();
+
+        return $productions->isNotEmpty()
+            && $productions->every(fn ($production) => $production->status === 'Terminada');
+    }
+
+    /**
+     * La orden esta fisicamente lista para el area de embarques cuando su
+     * produccion termino (o no requiere produccion y ya fue autorizada).
+     */
+    public function isReadyForShippingBoard(): bool
+    {
+        if ($this->type === 'muestra') {
+            return (bool) $this->authorized_at;
+        }
+
+        if ($this->hasFinishedProduction()) {
+            return true;
+        }
+
+        $productions = $this->relationLoaded('productions')
+            ? $this->productions
+            : $this->productions()->get();
+
+        if ($productions->isNotEmpty() || !$this->authorized_at) {
+            return false;
+        }
+
+        $saleProducts = $this->relationLoaded('saleProducts')
+            ? $this->saleProducts
+            : $this->saleProducts()->get();
+
+        return !$saleProducts->contains(fn ($saleProduct) => (float) $saleProduct->quantity_to_produce > 0);
+    }
+
+    /**
+     * Registra la entrada a embarques de los envios pendientes de la orden.
+     */
+    public function registerShippingEntries(): void
+    {
+        if (!$this->isReadyForShippingBoard()) {
+            return;
+        }
+
+        $entryAt = $this->shippingEntryTimestamp();
+        $saleWaitingOc = strtoupper(trim((string) $this->oce_status)) === 'EN ESPERA DE OC';
+
+        $this->shipments()
+            ->where('status', '!=', 'Enviado')
+            ->whereNull('entered_shipping_at')
+            ->get()
+            ->each(function (Shipment $shipment) use ($entryAt, $saleWaitingOc) {
+                $attributes = ['entered_shipping_at' => $entryAt];
+
+                if ($saleWaitingOc && !$shipment->oc_wait_started_at) {
+                    $attributes['oc_wait_started_at'] = $entryAt;
+                    $attributes['oc_wait_reason'] = 'Orden en espera de OC (definido en la OV)';
+                    $attributes['oc_wait_started_by'] = auth()->user()?->name ?? 'Sistema';
+                }
+
+                $shipment->forceFill($attributes)->save();
+
+                ShipmentShippingEvent::create([
+                    'shipment_id' => $shipment->id,
+                    'type' => 'entrada',
+                    'event_at' => $entryAt,
+                    'user_name' => 'Sistema',
+                    'description' => 'Ingreso automatico a embarques al finalizar produccion.',
+                ]);
+            });
+    }
+
+    private function shippingEntryTimestamp(): Carbon
+    {
+        $productions = $this->relationLoaded('productions')
+            ? $this->productions
+            : $this->productions()->get();
+
+        if ($productions->isNotEmpty()) {
+            $finishedAt = $productions->whereNotNull('finished_at')->max('finished_at');
+
+            return $finishedAt ? Carbon::parse($finishedAt) : now();
+        }
+
+        return $this->authorized_at ? Carbon::parse($this->authorized_at) : now();
     }
 
     // --- SCOPES para filtrar por estatus de facturación ---
@@ -703,6 +799,40 @@ class Sale extends Model implements HasMedia, Auditable
                 }
             }
 
+            if ($sale->wasChanged('oce_status')) {
+                $oldOceStatus = strtoupper(trim((string) $sale->getOriginal('oce_status')));
+                $newOceStatus = strtoupper(trim((string) $sale->oce_status));
+                $userName = auth()->user()?->name ?? 'Sistema';
+
+                if ($newOceStatus === 'EN ESPERA DE OC') {
+                    $sale->shipments()
+                        ->where('status', '!=', 'Enviado')
+                        ->whereNull('oc_wait_started_at')
+                        ->update([
+                            'oc_wait_started_at' => now(),
+                            'oc_wait_reason' => 'Orden en espera de OC (definido en la OV)',
+                            'oc_wait_started_by' => $userName,
+                        ]);
+                } elseif ($oldOceStatus === 'EN ESPERA DE OC' && $newOceStatus !== 'EN ESPERA DE OC') {
+                    $sale->shipments()
+                        ->where('status', '!=', 'Enviado')
+                        ->whereNull('oc_wait_ended_at')
+                        ->get()
+                        ->each(function (Shipment $shipment) use ($userName) {
+                            $shipment->forceFill([
+                                'oc_wait_started_at' => $shipment->oc_wait_started_at
+                                    ?? $shipment->entered_shipping_at
+                                    ?? now(),
+                                'oc_wait_started_by' => $shipment->oc_wait_started_by ?? 'Estatus de la OV',
+                                'oc_wait_reason' => $shipment->oc_wait_reason
+                                    ?? 'Orden en espera de OC (definido en la OV)',
+                                'oc_wait_ended_at' => now(),
+                                'oc_wait_ended_by' => $userName,
+                            ])->save();
+                        });
+                }
+            }
+
         });
     }
 
@@ -714,6 +844,10 @@ class Sale extends Model implements HasMedia, Auditable
     public function registerMediaCollections(): void
     {
         $this->addMediaCollection('oce_media');
+
+        // Evidencia fotografica de la solicitud de la orden de compra al cliente
+        // cuando la orden queda en espera de OC.
+        $this->addMediaCollection('oce_request_evidence');
 
         // Archivos de la factura (PDF y XML). Una orden puede facturarse en más de
         // una factura, por lo que cada colección admite varios archivos.

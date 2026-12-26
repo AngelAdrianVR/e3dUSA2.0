@@ -7,6 +7,7 @@ use App\Models\Payroll;
 use App\Models\TerminationLog;
 use App\Models\User;
 use App\Models\VacationLog;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Permission\Models\Role;
@@ -89,5 +90,48 @@ class SettlementCalculationTest extends TestCase
                 ->where('settlement.adjustment', 0.81)
                 ->where('settlement.total_settlement', 1492)
             );
+    }
+
+    public function test_vacation_format_counts_all_week_days(): void
+    {
+        Carbon::setTestNow('2026-12-22 10:00:00');
+
+        $user = User::factory()->create();
+        $employee = EmployeeDetail::factory()->create([
+            'user_id' => $user->id,
+            'week_salary' => 4250,
+            'join_date' => '2015-03-08',
+        ]);
+
+        VacationLog::create([
+            'employee_detail_id' => $employee->id,
+            'type' => 'earned',
+            'days' => 10.94,
+            'date' => '2026-12-01',
+        ]);
+
+        Role::findOrCreate('Super Administrador', 'web');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $admin = User::factory()->create();
+        $admin->assignRole('Super Administrador');
+
+        $this->actingAs($admin)
+            ->get(route('users.vacation-format', $user))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('User/VacationFormat')
+                ->where('vacation.week_salary', 4250)
+                ->where('vacation.days_of_week', 7)
+                ->where('vacation.years_worked', 12)
+                ->where('vacation.annual_vacation_days', 24)
+                ->where('vacation.vacation_days', 10)
+                ->where('vacation.pending_days', 14)
+                ->where('vacation.vacation_pay', 6071)
+                ->where('vacation.vacation_premium', 1517)
+                ->where('vacation.total', 7588)
+            );
+
+        Carbon::setTestNow();
     }
 }

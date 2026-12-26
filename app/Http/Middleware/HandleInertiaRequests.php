@@ -204,6 +204,7 @@ class HandleInertiaRequests extends Middleware
             Setting::ALLOW_MULTIPLE_INVOICE_FILES => true,
             Setting::AI_ASSISTANT_ENABLED => true,
             Setting::PERFORMANCE_FEATURES_ENABLED => true,
+            Setting::REQUIRE_OCE_REQUEST_EVIDENCE => true,
         ];
 
         if ($user) {
@@ -221,6 +222,9 @@ class HandleInertiaRequests extends Middleware
                     : true,
                 Setting::PERFORMANCE_FEATURES_ENABLED => array_key_exists(Setting::PERFORMANCE_FEATURES_ENABLED, $settingValues)
                     ? (bool) $settingValues[Setting::PERFORMANCE_FEATURES_ENABLED]
+                    : true,
+                Setting::REQUIRE_OCE_REQUEST_EVIDENCE => array_key_exists(Setting::REQUIRE_OCE_REQUEST_EVIDENCE, $settingValues)
+                    ? (bool) $settingValues[Setting::REQUIRE_OCE_REQUEST_EVIDENCE]
                     : true,
             ];
         }

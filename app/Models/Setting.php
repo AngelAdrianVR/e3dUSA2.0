@@ -29,6 +29,12 @@ class Setting extends Model
      */
     public const PERFORMANCE_FEATURES_ENABLED = 'performance_features_enabled';
 
+    /**
+     * Exige evidencia fotografica de la solicitud de OC al crear/editar una
+     * orden de venta que quede en espera de orden de compra.
+     */
+    public const REQUIRE_OCE_REQUEST_EVIDENCE = 'require_oce_request_evidence';
+
     protected $fillable = ['key', 'value'];
 
     public static function get(string $key, ?string $default = null): ?string

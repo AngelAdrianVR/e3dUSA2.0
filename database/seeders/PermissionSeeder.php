@@ -21,7 +21,7 @@ class PermissionSeeder extends Seeder
             'Nóminas' => ['Ver nominas', 'Editar nominas'],
             'Solicitudes de tiempo adicional' => ['Ver solicitudes de tiempo adicional', 'Crear solicitudes de tiempo adicional', 'Gestionar solicitudes de tiempo adicional'],
             'Quioscos' => ['Gestionar quioscos'],
-            'Personal' => ['Ver personal', 'Crear personal', 'Editar personal'],
+            'Personal' => ['Ver personal', 'Crear personal', 'Editar personal', 'Ver perfiles de personal'],
             'Roles' => ['Ver roles y permisos', 'Crear roles y permisos', 'Editar roles y permisos', 'Eliminar roles y permisos'],
 
             'Configuraciones' => ['Ver configuraciones'],

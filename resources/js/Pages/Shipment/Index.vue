@@ -1,12 +1,37 @@
 <template>
     <AppLayout title="Envíos">
-        <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
+        <div :class="activeTab === 'embarques' ? 'xl:flex xl:flex-col xl:h-full xl:min-h-0' : ''">
+        <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight"
+            :class="activeTab === 'embarques' ? 'xl:shrink-0' : ''">
             Módulo de Envíos
         </h2>
 
-        <div class="py-7">
-            <div class="max-w-[85rem] mx-auto sm:px-6 lg:px-8">
-                <div class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg p-6">
+        <div :class="activeTab === 'embarques' ? 'xl:flex-1 xl:min-h-0 xl:py-2' : 'py-7'">
+            <div class="mx-auto sm:px-6 lg:px-8 transition-all duration-300"
+                :class="activeTab === 'embarques' ? 'max-w-none xl:h-full' : 'max-w-[85rem]'">
+                <div class="bg-white dark:bg-slate-900 overflow-hidden shadow-xl sm:rounded-lg"
+                    :class="activeTab === 'embarques' ? 'p-4 xl:h-full xl:flex xl:flex-col xl:min-h-0' : 'p-6'">
+                    <!-- Pestañas del módulo -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-slate-700 pb-3"
+                        :class="activeTab === 'embarques' ? 'mb-3 shrink-0' : 'mb-5'">
+                        <div class="inline-flex rounded-xl bg-gray-100 dark:bg-slate-800 p-1">
+                            <button v-if="canSeeShipmentsTab" type="button" @click="goTab('envios')"
+                                :class="activeTab === 'envios' ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'"
+                                class="px-4 py-2 text-sm font-semibold rounded-lg transition-colors">
+                                <i class="fa-solid fa-truck-fast mr-1.5"></i> Envíos
+                            </button>
+                            <button type="button" @click="goTab('embarques')"
+                                :class="activeTab === 'embarques' ? 'bg-white dark:bg-slate-900 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'"
+                                class="px-4 py-2 text-sm font-semibold rounded-lg transition-colors">
+                                <i class="fa-solid fa-warehouse mr-1.5"></i> Embarques
+                            </button>
+                        </div>
+                        <p class="text-xs text-gray-500 dark:text-gray-400">
+                            {{ activeTab === 'embarques' ? 'Control de antigüedad y salida física de paquetes en el área de embarques.' : 'Órdenes de venta con sus parcialidades y envíos programados.' }}
+                        </p>
+                    </div>
+
+                    <div v-if="activeTab === 'envios'">
                     
                     <!-- Barra superior: Filtros y Búsqueda -->
                     <div class="flex flex-col md:flex-row justify-between items-center mb-4 gap-4">
@@ -120,7 +145,7 @@
                                             </div>
                                             <!-- Fecha Promesa -->
                                             <div>
-                                                <p class="text-xs text-gray-500 dark:text-gray-400">Fecha Promesa</p>
+                                                <p class="text-xs text-gray-500 dark:text-gray-400">Fecha tentativa de entrega</p>
                                                 <div class="flex items-center">
                                                     <span>{{ formatDate(shipment.promise_date) ?? 'N/A' }}</span>
                                                     <!-- Indicador de Alerta -->
@@ -165,13 +190,17 @@
                     </div>
 
                     <!-- Paginación -->
-                    <div v-if="sales.total > sales.per_page" class="flex justify-center mt-6">
+                    <div v-if="sales && sales.total > sales.per_page" class="flex justify-center mt-6">
                         <el-pagination v-model:current-page="sales.current_page"
                             :page-size="sales.per_page" :total="sales.total"
                             layout="prev, pager, next" background @current-change="handlePageChange" />
                     </div>
+                    </div>
+
+                    <EmbarquesTab v-else-if="embarques" :embarques="embarques" class="xl:flex-1 xl:min-h-0" />
                 </div>
             </div>
+        </div>
         </div>
     </AppLayout>
 </template>
@@ -181,6 +210,7 @@ import AppLayout from "@/Layouts/AppLayout.vue";
 import SecondaryButton from "@/Components/SecondaryButton.vue";
 import SearchInput from '@/Components/MyComponents/SearchInput.vue';
 import LoadingIsoLogo from '@/Components/MyComponents/LoadingIsoLogo.vue';
+import EmbarquesTab from "@/Pages/Shipment/Components/EmbarquesTab.vue";
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { router } from "@inertiajs/vue3";
@@ -191,9 +221,21 @@ export default {
         SearchInput,
         LoadingIsoLogo,
         SecondaryButton,
+        EmbarquesTab,
     },
     props: {
-        sales: Object,
+        sales: {
+            type: Object,
+            default: null,
+        },
+        embarques: {
+            type: Object,
+            default: null,
+        },
+        tab: {
+            type: String,
+            default: 'envios',
+        },
         filters: { // Recibir los filtros para mantener el estado
             type: Object,
             default: () => ({ status: 'Todos', partials: 'Todas' })
@@ -201,26 +243,46 @@ export default {
     },
     data() {
         return {
+            activeTab: this.tab || 'envios',
             loading: false,
             search: '',
             SearchProps: ['ID', 'Cliente', 'Estatus'],
-            tableData: this.sales.data,
+            tableData: this.sales?.data || [],
             // Inicializar modelos locales con las propiedades
             statusFilter: this.filters.status || 'Todos',
             partialsFilter: this.filters.partials || 'Todas',
         };
     },
     watch: {
+        tab(newTab) {
+            this.activeTab = newTab || 'envios';
+        },
         // Observador importante: Si los datos de la vista cambian (ej. al cambiar de página en paginación o filtrar)
         // se asegura de actualizar 'tableData' en la interfaz
-        'sales.data': {
+        sales: {
             deep: true,
-            handler(newData) {
-                this.tableData = newData;
+            handler(newSales) {
+                this.tableData = newSales?.data || [];
             }
         }
     },
+    computed: {
+        canSeeShipmentsTab() {
+            return this.$page.props.auth?.user?.permissions?.includes('Ver envios') ?? false;
+        },
+    },
     methods: {
+        goTab(tab) {
+            this.activeTab = tab;
+            if (tab === 'embarques') {
+                this.$inertia.get(route('shipments.embarques'), {}, { preserveScroll: true, preserveState: true, replace: true });
+                return;
+            }
+            this.$inertia.get(route('shipments.index'), {
+                status: this.statusFilter,
+                partials: this.partialsFilter,
+            }, { preserveScroll: true, preserveState: true, replace: true });
+        },
         applyFilters() {
             // Método que se llama cuando cambia un select
             this.$inertia.get(route('shipments.index'), {
